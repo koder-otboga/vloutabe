@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "vloutabe",
+	"version": "${version}",
+	"name": "Vloutabe",
+	"description": "Singleplayer testing utilities: X-Ray, Kill Aura, AutoClicker, Bow Aimbot. Disabled in multiplayer.",
+	"authors": [
+		"vloutabe"
+	],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"main": [
+			"com.vloutabe.Vloutabe"
+		],
+		"client": [
+			"com.vloutabe.client.VloutabeClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
