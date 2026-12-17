@@ -17,11 +17,15 @@ SPEAK_TAIL = 0.5
 
 
 def find_model_dir():
-    if os.path.isdir("model"):
-        return "model"
-    for name in sorted(os.listdir(".")):
-        if name.startswith("vosk-model") and os.path.isdir(name):
-            return name
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [os.path.join(getattr(sys, "_MEIPASS", here), "model"),
+                  os.path.join(here, "model")]
+    for name in sorted(os.listdir(here)):
+        if name.startswith("vosk-model") and os.path.isdir(os.path.join(here, name)):
+            candidates.append(os.path.join(here, name))
+    for path in candidates:
+        if os.path.isdir(path) and os.path.isfile(os.path.join(path, "conf", "model.conf")):
+            return path
     return None
 
 
@@ -42,14 +46,10 @@ class TtsWorker(threading.Thread):
                 continue
             if item is None:
                 break
-            text, voice_id, rate = item
             self.speaking.set()
-            self.on_state(True, text)
+            self.on_state(True, item)
             try:
-                if voice_id:
-                    engine.setProperty("voice", voice_id)
-                engine.setProperty("rate", rate)
-                engine.say(text)
+                engine.say(item)
                 engine.runAndWait()
             except Exception:
                 pass
@@ -67,7 +67,8 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("Robot Voice")
-        root.geometry("640x480")
+        root.geometry("520x420")
+        root.minsize(420, 320)
 
         self.model_dir = find_model_dir()
         self.model = None
@@ -78,81 +79,79 @@ class App:
         self.stream = None
         self.recognizing = False
         self.tts = None
-        self.voices = {}
 
-        top = ttk.Frame(root, padding=8)
-        top.pack(fill=tk.X)
+        self.toggle_button = tk.Button(
+            root,
+            text="▶  СТАРТ",
+            font=("Segoe UI", 18, "bold"),
+            bg="#2d8a3e",
+            fg="white",
+            activebackground="#256f33",
+            activeforeground="white",
+            relief=tk.FLAT,
+            cursor="hand2",
+            command=self.toggle,
+        )
+        self.toggle_button.pack(fill=tk.X, ipady=18, padx=20, pady=(20, 8))
 
-        self.start_button = ttk.Button(top, text="Старт", command=self.start)
-        self.start_button.pack(side=tk.LEFT)
+        self.status_label = tk.Label(
+            root,
+            text=self.initial_status(),
+            font=("Segoe UI", 11),
+            fg="#555",
+        )
+        self.status_label.pack()
 
-        self.stop_button = ttk.Button(top, text="Стоп", command=self.stop, state=tk.DISABLED)
-        self.stop_button.pack(side=tk.LEFT, padx=6)
-
-        self.status_label = ttk.Label(top, text=self.status_text())
-        self.status_label.pack(side=tk.LEFT, padx=12)
-
-        settings = ttk.Frame(root, padding=(8, 0))
-        settings.pack(fill=tk.X)
-
-        ttk.Label(settings, text="Голос:").pack(side=tk.LEFT)
-        self.voice_box = ttk.Combobox(settings, state="readonly", width=42)
-        self.voice_box.pack(side=tk.LEFT, padx=6)
-        self.load_voices()
-
-        ttk.Label(settings, text="Скорость:").pack(side=tk.LEFT, padx=(12, 0))
-        self.rate_scale = ttk.Scale(settings, from_=80, to=260, value=170, length=140)
-        self.rate_scale.pack(side=tk.LEFT, padx=6)
-
-        self.partial_label = ttk.Label(root, text="", padding=(10, 8), foreground="#555", wraplength=600)
-        self.partial_label.pack(fill=tk.X)
-
-        ttk.Label(root, text="Распознано:", padding=(10, 4)).pack(anchor=tk.W)
-        self.log = tk.Text(root, wrap=tk.WORD, state=tk.DISABLED, font=("Segoe UI", 11))
-        self.log.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
+        self.log = tk.Text(
+            root,
+            wrap=tk.WORD,
+            state=tk.DISABLED,
+            font=("Segoe UI", 12),
+            relief=tk.FLAT,
+            bg="#f5f5f5",
+            padx=12,
+            pady=8,
+        )
+        self.log.pack(fill=tk.BOTH, expand=True, padx=20, pady=(12, 20))
 
         if self.model_dir is None:
             messagebox.showwarning(
                 "Модель не найдена",
-                "Скачайте модель Vosk и распакуйте её в папку 'model' рядом с программой.\n"
-                "Подробности в README.md.",
+                "Не найдена модель распознавания речи.\n\n"
+                "Запустите download_model.bat один раз — он скачает её автоматически\n"
+                "(или скачайте вручную, см. README.md).",
             )
 
         root.after(100, self.poll_ui)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
 
-    def status_text(self):
+    def initial_status(self):
         if self.model_dir is None:
-            return "Модель не найдена"
-        return f"Модель: {self.model_dir}"
+            return "Модель не найдена — запустите download_model.bat"
+        return "Нажмите СТАРТ и говорите"
 
-    def load_voices(self):
-        try:
-            engine = pyttsx3.init()
-            for voice in engine.getProperty("voices"):
-                label = voice.name
-                self.voices[label] = voice.id
-            engine.stop()
-        except Exception:
-            pass
-        self.voice_box["values"] = list(self.voices.keys())
-        if self.voices:
-            self.voice_box.current(0)
+    def set_status(self, text):
+        self.status_label.config(text=text)
 
-    def current_rate(self):
-        return int(self.rate_scale.get())
+    def set_running(self, running):
+        if running:
+            self.toggle_button.config(text="■  СТОП", bg="#b3402e", activebackground="#8f3225")
+        else:
+            self.toggle_button.config(text="▶  СТАРТ", bg="#2d8a3e", activebackground="#256f33")
 
-    def on_tts_state(self, speaking, text):
-        self.ui_queue.put(("tts", speaking, text))
+    def toggle(self):
+        if self.recognizing:
+            self.stop()
+        else:
+            self.start()
 
     def start(self):
-        if self.recognizing:
-            return
         if self.model_dir is None:
-            messagebox.showwarning("Модель не найдена", "Сначала скачайте модель Vosk (см. README.md).")
+            messagebox.showwarning("Модель не найдена", "Запустите download_model.bat и попробуйте снова.")
             return
         try:
             if self.model is None:
+                self.set_status("Загружаю модель…")
                 self.model = Model(self.model_dir)
             self.recognizer = KaldiRecognizer(self.model, SAMPLE_RATE)
             self.stream = sd.RawInputStream(
@@ -165,15 +164,14 @@ class App:
             self.stream.start()
         except Exception as exc:
             messagebox.showerror("Ошибка микрофона", str(exc))
+            self.set_status("Ошибка микрофона")
             return
         self.tts = TtsWorker(self.tts_queue, self.on_tts_state)
         self.tts.start()
         self.recognizing = True
-        self.recognition_thread = threading.Thread(target=self.recognition_loop, daemon=True)
-        self.recognition_thread.start()
-        self.start_button.config(state=tk.DISABLED)
-        self.stop_button.config(state=tk.NORMAL)
-        self.ui_queue.put(("status", "Слушаю…"))
+        threading.Thread(target=self.recognition_loop, daemon=True).start()
+        self.set_running(True)
+        self.set_status("Слушаю…")
 
     def stop(self):
         self.recognizing = False
@@ -187,10 +185,8 @@ class App:
         if self.tts is not None:
             self.tts.stop()
             self.tts = None
-        self.start_button.config(state=tk.NORMAL)
-        self.stop_button.config(state=tk.DISABLED)
-        self.ui_queue.put(("status", "Остановлено"))
-        self.ui_queue.put(("partial", ""))
+        self.set_running(False)
+        self.set_status("Остановлено")
 
     def audio_callback(self, indata, frames, time_info, status):
         self.audio_queue.put(bytes(indata))
@@ -202,40 +198,42 @@ class App:
             except queue.Empty:
                 continue
             if self.recognizer.AcceptWaveform(data):
-                result = json.loads(self.recognizer.Result())
-                text = result.get("text", "").strip()
+                text = json.loads(self.recognizer.Result()).get("text", "").strip()
                 if text:
                     self.handle_final(text)
-                self.ui_queue.put(("partial", ""))
             else:
                 partial = json.loads(self.recognizer.PartialResult()).get("partial", "")
-                self.ui_queue.put(("partial", partial))
+                if partial:
+                    self.ui_queue.put(("partial", partial))
 
     def handle_final(self, text):
         if self.tts is not None and self.tts.speaking.is_set():
             return
-        voice_id = self.voices.get(self.voice_box.get())
-        self.tts_queue.put((text, voice_id, self.current_rate()))
+        self.tts_queue.put(text)
         self.ui_queue.put(("log", text))
+
+    def on_tts_state(self, speaking, text):
+        self.ui_queue.put(("tts", speaking))
 
     def poll_ui(self):
         try:
             while True:
                 kind, *payload = self.ui_queue.get_nowait()
                 if kind == "partial":
-                    self.partial_label.config(text=payload[0])
+                    if self.recognizing and not (self.tts and self.tts.speaking.is_set()):
+                        self.set_status("Слушаю: " + payload[0])
                 elif kind == "log":
                     self.log.config(state=tk.NORMAL)
                     self.log.insert(tk.END, payload[0] + "\n")
                     self.log.see(tk.END)
                     self.log.config(state=tk.DISABLED)
                 elif kind == "status":
-                    self.status_label.config(text=payload[0])
+                    self.set_status(payload[0])
                 elif kind == "tts":
                     if payload[0]:
-                        self.status_label.config(text="Говорю…")
+                        self.set_status("Говорю…")
                     elif self.recognizing:
-                        self.status_label.config(text="Слушаю…")
+                        self.set_status("Слушаю…")
         except queue.Empty:
             pass
         self.root.after(100, self.poll_ui)
@@ -247,10 +245,6 @@ class App:
 
 def main():
     root = tk.Tk()
-    try:
-        ttk.Style().theme_use("vista")
-    except Exception:
-        pass
     App(root)
     root.mainloop()
 

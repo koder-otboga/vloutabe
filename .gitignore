@@ -4,3 +4,7 @@ __pycache__/
 model/
 model.zip
 vosk-model-*
+build/
+dist/
+*.spec
+RobotVoice.exe
