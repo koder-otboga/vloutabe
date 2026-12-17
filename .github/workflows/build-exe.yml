@@ -1,0 +1,60 @@
+name: Build RobotVoice.exe
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Тег для Release, например v1.0 (необязательно)'
+        required: false
+        default: ''
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Download Vosk model
+        shell: pwsh
+        run: |
+          curl.exe -L -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip
+          Expand-Archive -Path model.zip -DestinationPath .
+          Rename-Item vosk-model-small-ru-0.22 model
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pyinstaller
+
+      - name: Build exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed --name RobotVoice
+          --add-data "model;model"
+          --collect-all vosk
+          --hidden-import pyttsx3.drivers
+          --hidden-import pyttsx3.drivers.sapi5
+          --hidden-import comtypes
+          main.py
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RobotVoice
+          path: dist/RobotVoice.exe
+
+      - name: Create release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: >
+          gh release create "${{ inputs.version }}" dist/RobotVoice.exe
+          --title "RobotVoice ${{ inputs.version }}"
+          --notes "Скачайте RobotVoice.exe и запустите двойным кликом. Python не нужен."

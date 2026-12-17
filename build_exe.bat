@@ -22,7 +22,7 @@ pyinstaller --noconfirm --onefile --windowed --name RobotVoice ^
     --collect-all vosk ^
     --hidden-import pyttsx3.drivers ^
     --hidden-import pyttsx3.drivers.sapi5 ^
-    --hidden-import win32com.client ^
+    --hidden-import comtypes ^
     main.py || goto :error
 copy /y dist\RobotVoice.exe RobotVoice.exe >nul
 echo.
