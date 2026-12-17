@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+model/
+model.zip
+vosk-model-*
