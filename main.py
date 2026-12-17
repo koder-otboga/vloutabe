@@ -14,19 +14,83 @@ from vosk import KaldiRecognizer, Model
 SAMPLE_RATE = 16000
 BLOCK_SIZE = 4000
 SPEAK_TAIL = 0.5
+DEFAULT_INPUT = "Микрофон по умолчанию"
+DEFAULT_OUTPUT = "Выход по умолчанию"
+CONFIG_FILE = "config.json"
+
+
+def app_dir():
+    here = os.path.dirname(os.path.abspath(__file__))
+    return getattr(sys, "_MEIPASS", here)
 
 
 def find_model_dir():
-    here = os.path.dirname(os.path.abspath(__file__))
-    candidates = [os.path.join(getattr(sys, "_MEIPASS", here), "model"),
-                  os.path.join(here, "model")]
-    for name in sorted(os.listdir(here)):
-        if name.startswith("vosk-model") and os.path.isdir(os.path.join(here, name)):
-            candidates.append(os.path.join(here, name))
+    base = app_dir()
+    candidates = [os.path.join(base, "model"), os.path.join(os.path.dirname(base), "model")]
+    try:
+        for name in sorted(os.listdir(os.path.dirname(base))):
+            if name.startswith("vosk-model") and os.path.isdir(os.path.join(os.path.dirname(base), name)):
+                candidates.append(os.path.join(os.path.dirname(base), name))
+    except OSError:
+        pass
     for path in candidates:
         if os.path.isdir(path) and os.path.isfile(os.path.join(path, "conf", "model.conf")):
             return path
     return None
+
+
+def list_input_devices():
+    devices = [(DEFAULT_INPUT, None)]
+    try:
+        for device in sd.query_devices():
+            if device["max_input_channels"] > 0:
+                devices.append((device["name"], device["index"]))
+    except Exception:
+        pass
+    return devices
+
+
+def create_sapi_voice():
+    try:
+        import comtypes.client
+        return comtypes.client.CreateObject("SAPI.SpVoice")
+    except Exception:
+        pass
+    try:
+        import win32com.client
+        return win32com.client.Dispatch("SAPI.SpVoice")
+    except Exception:
+        return None
+
+
+def list_output_devices():
+    devices = []
+    voice = create_sapi_voice()
+    if voice is None:
+        return devices
+    try:
+        outputs = voice.GetAudioOutputs()
+        for i in range(outputs.Count):
+            devices.append(outputs.Item(i).GetDescription())
+    except Exception:
+        pass
+    return devices
+
+
+def load_config():
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def save_config(data):
+    try:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 class TtsWorker(threading.Thread):
@@ -46,17 +110,37 @@ class TtsWorker(threading.Thread):
                 continue
             if item is None:
                 break
+            text, output_name = item
             self.speaking.set()
-            self.on_state(True, item)
+            self.on_state(True)
+            self.apply_output(engine, output_name)
             try:
-                engine.say(item)
+                engine.say(text)
                 engine.runAndWait()
             except Exception:
                 pass
             time.sleep(SPEAK_TAIL)
             self.speaking.clear()
-            self.on_state(False, "")
+            self.on_state(False)
         engine.stop()
+
+    def apply_output(self, engine, output_name):
+        if not output_name or output_name == DEFAULT_OUTPUT:
+            return
+        voice = getattr(getattr(engine, "_driver", None), "_tts", None)
+        if voice is None:
+            voice = getattr(getattr(engine, "_driver", None), "_proxy", None)
+        if voice is None:
+            return
+        try:
+            outputs = voice.GetAudioOutputs()
+            for i in range(outputs.Count):
+                token = outputs.Item(i)
+                if token.GetDescription() == output_name:
+                    voice.AudioOutput = token
+                    break
+        except Exception:
+            pass
 
     def stop(self):
         self.stop_event.set()
@@ -67,9 +151,10 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("Robot Voice")
-        root.geometry("520x420")
-        root.minsize(420, 320)
+        root.geometry("560x480")
+        root.minsize(460, 380)
 
+        self.config = load_config()
         self.model_dir = find_model_dir()
         self.model = None
         self.recognizer = None
@@ -79,6 +164,9 @@ class App:
         self.stream = None
         self.recognizing = False
         self.tts = None
+
+        self.input_devices = list_input_devices()
+        self.output_devices = list_output_devices()
 
         self.toggle_button = tk.Button(
             root,
@@ -92,15 +180,34 @@ class App:
             cursor="hand2",
             command=self.toggle,
         )
-        self.toggle_button.pack(fill=tk.X, ipady=18, padx=20, pady=(20, 8))
+        self.toggle_button.pack(fill=tk.X, ipady=18, padx=20, pady=(16, 8))
 
-        self.status_label = tk.Label(
-            root,
-            text=self.initial_status(),
-            font=("Segoe UI", 11),
-            fg="#555",
-        )
-        self.status_label.pack()
+        settings = ttk.LabelFrame(root, text=" Настройки ", padding=(10, 4, 10, 8))
+        settings.pack(fill=tk.X, padx=20)
+
+        ttk.Label(settings, text="Микрофон (вход):").grid(row=0, column=0, sticky=tk.W)
+        self.input_box = ttk.Combobox(settings, state="readonly", width=44)
+        self.input_box.grid(row=1, column=0, sticky=tk.EW, pady=(2, 6))
+        self.input_box["values"] = [name for name, _ in self.input_devices]
+        self.select_value(self.input_box, [name for name, _ in self.input_devices],
+                          self.config.get("microphone"), DEFAULT_INPUT)
+
+        ttk.Label(settings, text="Выход звука:").grid(row=2, column=0, sticky=tk.W)
+        self.output_box = ttk.Combobox(settings, state="readonly", width=44)
+        self.output_box.grid(row=3, column=0, sticky=tk.EW, pady=(2, 2))
+        output_values = [DEFAULT_OUTPUT] + self.output_devices
+        self.output_box["values"] = output_values
+        self.select_value(self.output_box, output_values,
+                          self.config.get("output"), DEFAULT_OUTPUT)
+        if len(output_values) == 1:
+            self.output_box.config(state=tk.DISABLED)
+
+        settings.columnconfigure(0, weight=1)
+        self.input_box.bind("<<ComboboxSelected>>", self.save_settings)
+        self.output_box.bind("<<ComboboxSelected>>", self.save_settings)
+
+        self.status_label = tk.Label(root, text=self.initial_status(), font=("Segoe UI", 11), fg="#555")
+        self.status_label.pack(pady=(10, 4))
 
         self.log = tk.Text(
             root,
@@ -112,14 +219,14 @@ class App:
             padx=12,
             pady=8,
         )
-        self.log.pack(fill=tk.BOTH, expand=True, padx=20, pady=(12, 20))
+        self.log.pack(fill=tk.BOTH, expand=True, padx=20, pady=(8, 20))
 
         if self.model_dir is None:
             messagebox.showwarning(
                 "Модель не найдена",
                 "Не найдена модель распознавания речи.\n\n"
-                "Запустите download_model.bat один раз — он скачает её автоматически\n"
-                "(или скачайте вручную, см. README.md).",
+                "Если вы используете RobotVoice.exe, скачайте его заново —\n"
+                "модель уже встроена. Для запуска через Python выполните download_model.bat.",
             )
 
         root.after(100, self.poll_ui)
@@ -127,17 +234,27 @@ class App:
 
     def initial_status(self):
         if self.model_dir is None:
-            return "Модель не найдена — запустите download_model.bat"
+            return "Модель не найдена — скачайте новый RobotVoice.exe"
         return "Нажмите СТАРТ и говорите"
 
-    def set_status(self, text):
-        self.status_label.config(text=text)
+    @staticmethod
+    def select_value(combobox, values, preferred, fallback):
+        if preferred in values:
+            combobox.set(preferred)
+        elif fallback in values:
+            combobox.set(fallback)
+        elif values:
+            combobox.current(0)
 
-    def set_running(self, running):
-        if running:
-            self.toggle_button.config(text="■  СТОП", bg="#b3402e", activebackground="#8f3225")
-        else:
-            self.toggle_button.config(text="▶  СТАРТ", bg="#2d8a3e", activebackground="#256f33")
+    def save_settings(self, _event=None):
+        save_config({"microphone": self.input_box.get(), "output": self.output_box.get()})
+
+    def selected_input_index(self):
+        name = self.input_box.get()
+        for device_name, index in self.input_devices:
+            if device_name == name:
+                return index
+        return None
 
     def toggle(self):
         if self.recognizing:
@@ -147,7 +264,7 @@ class App:
 
     def start(self):
         if self.model_dir is None:
-            messagebox.showwarning("Модель не найдена", "Запустите download_model.bat и попробуйте снова.")
+            messagebox.showwarning("Модель не найдена", "Скачайте новый RobotVoice.exe и попробуйте снова.")
             return
         try:
             if self.model is None:
@@ -159,6 +276,7 @@ class App:
                 blocksize=BLOCK_SIZE,
                 dtype="int16",
                 channels=1,
+                device=self.selected_input_index(),
                 callback=self.audio_callback,
             )
             self.stream.start()
@@ -188,6 +306,15 @@ class App:
         self.set_running(False)
         self.set_status("Остановлено")
 
+    def set_running(self, running):
+        state = tk.NORMAL if len(self.output_box["values"]) > 1 else tk.DISABLED
+        self.output_box.config(state=state)
+        self.input_box.config(state=tk.DISABLED if running else "readonly")
+        if running:
+            self.toggle_button.config(text="■  СТОП", bg="#b3402e", activebackground="#8f3225")
+        else:
+            self.toggle_button.config(text="▶  СТАРТ", bg="#2d8a3e", activebackground="#256f33")
+
     def audio_callback(self, indata, frames, time_info, status):
         self.audio_queue.put(bytes(indata))
 
@@ -209,10 +336,10 @@ class App:
     def handle_final(self, text):
         if self.tts is not None and self.tts.speaking.is_set():
             return
-        self.tts_queue.put(text)
+        self.tts_queue.put((text, self.output_box.get()))
         self.ui_queue.put(("log", text))
 
-    def on_tts_state(self, speaking, text):
+    def on_tts_state(self, speaking):
         self.ui_queue.put(("tts", speaking))
 
     def poll_ui(self):
@@ -239,6 +366,7 @@ class App:
         self.root.after(100, self.poll_ui)
 
     def on_close(self):
+        self.save_settings()
         self.stop()
         self.root.after(200, self.root.destroy)
 
