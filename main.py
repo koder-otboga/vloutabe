@@ -1,6 +1,8 @@
 import json
+import math
 import os
 import queue
+import struct
 import sys
 import threading
 import time
@@ -105,6 +107,32 @@ def list_output_devices():
     except Exception:
         pass
     return devices
+
+
+def list_tone_outputs():
+    devices = [(DEFAULT_OUTPUT, None)]
+    try:
+        for device in sd.query_devices():
+            if device["max_output_channels"] > 0:
+                devices.append((device["name"], device["index"]))
+    except Exception:
+        pass
+    return devices
+
+
+TONE_MIN_HZ = 300
+TONE_MAX_HZ = 22000
+
+
+def slider_to_hz(position):
+    t = max(0.0, min(1.0, float(position) / 1000.0))
+    return int(round(TONE_MIN_HZ * (TONE_MAX_HZ / TONE_MIN_HZ) ** t))
+
+
+def hz_to_slider(hz):
+    hz = max(TONE_MIN_HZ, min(TONE_MAX_HZ, int(hz)))
+    t = math.log(hz / TONE_MIN_HZ) / math.log(TONE_MAX_HZ / TONE_MIN_HZ)
+    return int(round(t * 1000))
 
 
 def load_config():
@@ -239,6 +267,53 @@ class TtsWorker(threading.Thread):
         self.text_queue.put(None)
 
 
+class TonePlayer(threading.Thread):
+    SAMPLE_RATE = 48000
+
+    def __init__(self, freq_getter, device_index, on_error):
+        super().__init__(daemon=True)
+        self.freq_getter = freq_getter
+        self.device_index = device_index
+        self.on_error = on_error
+        self.stop_event = threading.Event()
+        self.phase = 0.0
+
+    def run(self):
+        try:
+            stream = sd.RawOutputStream(
+                samplerate=self.SAMPLE_RATE,
+                blocksize=0,
+                dtype="int16",
+                channels=1,
+                device=self.device_index,
+                callback=self.callback,
+            )
+            stream.start()
+        except Exception as exc:
+            self.on_error(str(exc))
+            return
+        while not self.stop_event.is_set():
+            time.sleep(0.1)
+        try:
+            stream.stop()
+            stream.close()
+        except Exception:
+            pass
+
+    def callback(self, outdata, frames, time_info, status):
+        frequency = self.freq_getter()
+        step = 2.0 * math.pi * frequency / self.SAMPLE_RATE
+        buf = bytearray()
+        for i in range(frames):
+            value = int(9500 * math.sin(self.phase + step * i))
+            buf += struct.pack("<h", value)
+        self.phase = (self.phase + step * frames) % (2.0 * math.pi)
+        outdata[:] = bytes(buf)
+
+    def stop(self):
+        self.stop_event.set()
+
+
 class App:
     def __init__(self, root):
         self.root = root
@@ -259,7 +334,10 @@ class App:
 
         self.input_devices = list_input_devices()
         self.output_devices = list_output_devices()
+        self.tone_devices = list_tone_outputs()
         self.theme_names = list(THEMES.keys())
+        self.tone = None
+        self.tone_hz = int(self.config.get("tone_hz", 1000))
 
         self.toggle_button = tk.Button(
             root,
@@ -312,10 +390,44 @@ class App:
         )
         self.voice_check.pack(side=tk.LEFT, padx=(16, 0))
 
+        checks.columnconfigure(0, weight=1)
+
         settings.columnconfigure(0, weight=1)
         self.input_box.bind("<<ComboboxSelected>>", self.save_settings)
         self.output_box.bind("<<ComboboxSelected>>", self.save_settings)
         self.theme_box.bind("<<ComboboxSelected>>", self.on_theme_change)
+
+        ultra = ttk.LabelFrame(root, text=" Ультра-звук ", padding=(10, 4, 10, 8))
+        ultra.pack(fill=tk.X, padx=20, pady=(8, 0))
+
+        ultra_row = tk.Frame(ultra)
+        ultra_row.grid(row=0, column=0, sticky=tk.EW)
+        self.tone_var = tk.BooleanVar(value=False)
+        self.tone_check = tk.Checkbutton(
+            ultra_row, text="Пищать", variable=self.tone_var,
+            command=self.toggle_tone, font=("Segoe UI", 10),
+        )
+        self.tone_check.pack(side=tk.LEFT)
+        ttk.Label(ultra_row, text="Выход:").pack(side=tk.LEFT, padx=(16, 4))
+        self.tone_box = ttk.Combobox(ultra_row, state="readonly", width=34)
+        self.tone_box.pack(side=tk.LEFT)
+        self.tone_box["values"] = [name for name, _ in self.tone_devices]
+        self.select_value(self.tone_box, [name for name, _ in self.tone_devices],
+                          self.config.get("tone_output"), DEFAULT_OUTPUT)
+
+        slider_row = tk.Frame(ultra)
+        slider_row.grid(row=1, column=0, sticky=tk.EW, pady=(4, 0))
+        self.tone_slider = tk.Scale(
+            slider_row, from_=0, to=1000, showvalue=False, orient=tk.HORIZONTAL,
+            resolution=1, command=self.on_tone_slide, length=360,
+        )
+        self.tone_slider.set(hz_to_slider(self.tone_hz))
+        self.tone_slider.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.hz_label = tk.Label(slider_row, text=self.format_hz(), font=("Segoe UI", 10, "bold"), width=9)
+        self.hz_label.pack(side=tk.LEFT, padx=(10, 0))
+
+        ultra.columnconfigure(0, weight=1)
+        self.tone_box.bind("<<ComboboxSelected>>", self.on_tone_device_change)
 
         self.status_label = tk.Label(root, text=self.initial_status(), font=("Segoe UI", 11))
         self.status_label.pack(pady=(10, 4))
@@ -369,6 +481,16 @@ class App:
                           activebackground=theme["bg"], selectcolor=theme["log_bg"],
                           highlightthickness=0)
         self.ultra_check.master.config(bg=theme["bg"])
+        self.tone_check.config(bg=theme["bg"], fg=theme["fg"],
+                               activebackground=theme["bg"], selectcolor=theme["log_bg"],
+                               highlightthickness=0)
+        self.tone_check.master.config(bg=theme["bg"])
+        self.hz_label.config(bg=theme["bg"], fg=theme["accent"])
+        self.tone_slider.config(bg=theme["bg"], fg=theme["fg"],
+                                troughcolor=theme["log_bg"],
+                                highlightbackground=theme["bg"],
+                                activebackground=theme["accent"])
+        self.tone_slider.master.config(bg=theme["bg"])
         style = ttk.Style(self.root)
         style.configure("TLabelframe", background=theme["bg"], bordercolor=theme["accent"])
         style.configure("TLabelframe.Label", background=theme["bg"], foreground=theme["accent"])
@@ -394,6 +516,8 @@ class App:
             "theme": self.theme_box.get(),
             "ultra": bool(self.ultra_var.get()),
             "voice_on": bool(self.voice_var.get()),
+            "tone_hz": self.tone_hz,
+            "tone_output": self.tone_box.get(),
         })
 
     def selected_input_index(self):
@@ -402,6 +526,54 @@ class App:
             if device_name == name:
                 return index
         return None
+
+    def format_hz(self):
+        return f"{self.tone_hz} Гц"
+
+    def on_tone_slide(self, position):
+        self.tone_hz = slider_to_hz(position)
+        self.hz_label.config(text=self.format_hz())
+
+    def selected_tone_index(self):
+        name = self.tone_box.get()
+        for device_name, index in self.tone_devices:
+            if device_name == name:
+                return index
+        return None
+
+    def toggle_tone(self):
+        if self.tone is not None:
+            self.stop_tone()
+        else:
+            self.start_tone()
+        self.save_settings()
+
+    def start_tone(self):
+        try:
+            self.tone = TonePlayer(lambda: self.tone_hz, self.selected_tone_index(),
+                                   self.on_tone_error)
+            self.tone.start()
+            self.tone_check.config(text="Пищать (вкл)")
+        except Exception:
+            self.tone = None
+
+    def stop_tone(self):
+        if self.tone is not None:
+            self.tone.stop()
+            self.tone = None
+        self.tone_var.set(False)
+        self.tone_check.config(text="Пищать")
+
+    def on_tone_error(self, message):
+        self.ui_queue.put(("tone_error", message))
+
+    def on_tone_device_change(self, _event=None):
+        was_on = self.tone is not None
+        if was_on:
+            self.stop_tone()
+            self.tone_var.set(True)
+            self.start_tone()
+        self.save_settings()
 
     def toggle(self):
         if self.recognizing:
@@ -515,12 +687,16 @@ class App:
                         self.set_status("Говорю…")
                     elif self.recognizing:
                         self.set_status("Слушаю…")
+                elif kind == "tone_error":
+                    self.stop_tone()
+                    messagebox.showerror("Ошибка ультра-звука", payload[0])
         except queue.Empty:
             pass
         self.root.after(100, self.poll_ui)
 
     def on_close(self):
         self.save_settings()
+        self.stop_tone()
         self.stop()
         self.root.after(200, self.root.destroy)
 
