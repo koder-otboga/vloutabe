@@ -100,9 +100,10 @@ class TtsWorker(threading.Thread):
         self.on_state = on_state
         self.speaking = threading.Event()
         self.stop_event = threading.Event()
+        self.sapi_voice = None
 
     def run(self):
-        engine = pyttsx3.init()
+        self.init_com()
         while not self.stop_event.is_set():
             try:
                 item = self.text_queue.get(timeout=0.2)
@@ -113,24 +114,78 @@ class TtsWorker(threading.Thread):
             text, output_name = item
             self.speaking.set()
             self.on_state(True)
-            self.apply_output(engine, output_name)
-            try:
-                engine.say(text)
-                engine.runAndWait()
-            except Exception:
-                pass
+            if not self.speak_sapi(text, output_name):
+                self.speak_pyttsx3(text, output_name)
             time.sleep(SPEAK_TAIL)
             self.speaking.clear()
             self.on_state(False)
-        engine.stop()
+        self.release_com()
 
-    def apply_output(self, engine, output_name):
+    @staticmethod
+    def init_com():
+        for module_name, func_name in (("pythoncom", "CoInitialize"), ("comtypes", "CoInitialize")):
+            try:
+                module = __import__(module_name)
+                getattr(module, func_name)()
+            except Exception:
+                pass
+
+    @staticmethod
+    def release_com():
+        for module_name in ("pythoncom", "comtypes"):
+            try:
+                module = sys.modules.get(module_name)
+                if module is not None:
+                    module.CoUninitialize()
+            except Exception:
+                pass
+
+    def speak_sapi(self, text, output_name):
+        voice = self.sapi_voice
+        if voice is None:
+            voice = create_sapi_voice()
+            self.sapi_voice = voice
+        if voice is None:
+            return False
+        try:
+            self.apply_output(voice, output_name)
+            voice.Speak(text)
+            return True
+        except Exception:
+            self.sapi_voice = None
+            try:
+                voice = create_sapi_voice()
+                self.sapi_voice = voice
+                voice.Speak(text)
+                return True
+            except Exception:
+                return False
+
+    @staticmethod
+    def speak_pyttsx3(text, output_name):
+        try:
+            engine = pyttsx3.init()
+            driver_voice = getattr(getattr(engine, "_driver", None), "_tts", None)
+            if driver_voice is None:
+                driver_voice = getattr(getattr(engine, "_driver", None), "_proxy", None)
+            if driver_voice is not None and output_name and output_name != DEFAULT_OUTPUT:
+                try:
+                    outputs = driver_voice.GetAudioOutputs()
+                    for i in range(outputs.Count):
+                        token = outputs.Item(i)
+                        if token.GetDescription() == output_name:
+                            driver_voice.AudioOutput = token
+                            break
+                except Exception:
+                    pass
+            engine.say(text)
+            engine.runAndWait()
+            engine.stop()
+        except Exception:
+            pass
+
+    def apply_output(self, voice, output_name):
         if not output_name or output_name == DEFAULT_OUTPUT:
-            return
-        voice = getattr(getattr(engine, "_driver", None), "_tts", None)
-        if voice is None:
-            voice = getattr(getattr(engine, "_driver", None), "_proxy", None)
-        if voice is None:
             return
         try:
             outputs = voice.GetAudioOutputs()
