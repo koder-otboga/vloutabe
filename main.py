@@ -237,6 +237,9 @@ class App:
             return "Модель не найдена — скачайте новый RobotVoice.exe"
         return "Нажмите СТАРТ и говорите"
 
+    def set_status(self, text):
+        self.status_label.config(text=text)
+
     @staticmethod
     def select_value(combobox, values, preferred, fallback):
         if preferred in values:
