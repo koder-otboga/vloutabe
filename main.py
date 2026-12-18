@@ -17,6 +17,35 @@ SPEAK_TAIL = 0.5
 DEFAULT_INPUT = "Микрофон по умолчанию"
 DEFAULT_OUTPUT = "Выход по умолчанию"
 CONFIG_FILE = "config.json"
+SVSF_IS_XML = 8
+
+THEMES = {
+    "Неон": {
+        "bg": "#0d0d1f", "fg": "#e8f6ff", "accent": "#00f0ff",
+        "log_bg": "#131332", "log_fg": "#9dffe0", "status": "#8fd8ff",
+        "btn": "#00f0ff", "btn_text": "#04121f", "btn_active": "#00c4d6",
+    },
+    "Фиолетовый неон": {
+        "bg": "#160b26", "fg": "#f3e8ff", "accent": "#d24bff",
+        "log_bg": "#211238", "log_fg": "#f0c8ff", "status": "#dda6ff",
+        "btn": "#d24bff", "btn_text": "#1c0526", "btn_active": "#a832cc",
+    },
+    "Зелёный неон": {
+        "bg": "#0a1a12", "fg": "#e8fff0", "accent": "#39ff88",
+        "log_bg": "#0f2a1c", "log_fg": "#a8ffc8", "status": "#8fe8b8",
+        "btn": "#39ff88", "btn_text": "#03140b", "btn_active": "#2bd06c",
+    },
+    "Тёмная": {
+        "bg": "#2b2b2b", "fg": "#f0f0f0", "accent": "#8ab4f8",
+        "log_bg": "#383838", "log_fg": "#e0e0e0", "status": "#b8b8b8",
+        "btn": "#4a7dbd", "btn_text": "#ffffff", "btn_active": "#3a629a",
+    },
+    "Светлая": {
+        "bg": "#f2f2f2", "fg": "#222222", "accent": "#2d8a3e",
+        "log_bg": "#ffffff", "log_fg": "#111111", "status": "#555555",
+        "btn": "#2d8a3e", "btn_text": "#ffffff", "btn_active": "#256f33",
+    },
+}
 
 
 def app_dir():
@@ -28,9 +57,10 @@ def find_model_dir():
     base = app_dir()
     candidates = [os.path.join(base, "model"), os.path.join(os.path.dirname(base), "model")]
     try:
-        for name in sorted(os.listdir(os.path.dirname(base))):
-            if name.startswith("vosk-model") and os.path.isdir(os.path.join(os.path.dirname(base), name)):
-                candidates.append(os.path.join(os.path.dirname(base), name))
+        parent = os.path.dirname(base)
+        for name in sorted(os.listdir(parent)):
+            if name.startswith("vosk-model") and os.path.isdir(os.path.join(parent, name)):
+                candidates.append(os.path.join(parent, name))
     except OSError:
         pass
     for path in candidates:
@@ -85,7 +115,7 @@ def load_config():
         return {}
 
 
-def save_config(data):
+def save_config_file(data):
     try:
         with open(CONFIG_FILE, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False)
@@ -111,10 +141,10 @@ class TtsWorker(threading.Thread):
                 continue
             if item is None:
                 break
-            text, output_name = item
+            text, output_name, ultra = item
             self.speaking.set()
             self.on_state(True)
-            if not self.speak_sapi(text, output_name):
+            if not self.speak_sapi(text, output_name, ultra):
                 self.speak_pyttsx3(text, output_name)
             time.sleep(SPEAK_TAIL)
             self.speaking.clear()
@@ -140,23 +170,30 @@ class TtsWorker(threading.Thread):
             except Exception:
                 pass
 
-    def speak_sapi(self, text, output_name):
+    @staticmethod
+    def wrap_ultra(text):
+        safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        return '<rate speed="5"><pitch middle="8">' + safe + "</pitch></rate>"
+
+    def speak_sapi(self, text, output_name, ultra):
         voice = self.sapi_voice
         if voice is None:
             voice = create_sapi_voice()
             self.sapi_voice = voice
         if voice is None:
             return False
+        if ultra:
+            text = self.wrap_ultra(text)
         try:
             self.apply_output(voice, output_name)
-            voice.Speak(text)
+            voice.Speak(text, SVSF_IS_XML)
             return True
         except Exception:
             self.sapi_voice = None
             try:
                 voice = create_sapi_voice()
                 self.sapi_voice = voice
-                voice.Speak(text)
+                voice.Speak(text, SVSF_IS_XML)
                 return True
             except Exception:
                 return False
@@ -206,8 +243,8 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title("Robot Voice")
-        root.geometry("560x480")
-        root.minsize(460, 380)
+        root.geometry("560x520")
+        root.minsize(460, 420)
 
         self.config = load_config()
         self.model_dir = find_model_dir()
@@ -222,15 +259,12 @@ class App:
 
         self.input_devices = list_input_devices()
         self.output_devices = list_output_devices()
+        self.theme_names = list(THEMES.keys())
 
         self.toggle_button = tk.Button(
             root,
             text="▶  СТАРТ",
             font=("Segoe UI", 18, "bold"),
-            bg="#2d8a3e",
-            fg="white",
-            activebackground="#256f33",
-            activeforeground="white",
             relief=tk.FLAT,
             cursor="hand2",
             command=self.toggle,
@@ -249,7 +283,7 @@ class App:
 
         ttk.Label(settings, text="Выход звука:").grid(row=2, column=0, sticky=tk.W)
         self.output_box = ttk.Combobox(settings, state="readonly", width=44)
-        self.output_box.grid(row=3, column=0, sticky=tk.EW, pady=(2, 2))
+        self.output_box.grid(row=3, column=0, sticky=tk.EW, pady=(2, 6))
         output_values = [DEFAULT_OUTPUT] + self.output_devices
         self.output_box["values"] = output_values
         self.select_value(self.output_box, output_values,
@@ -257,11 +291,33 @@ class App:
         if len(output_values) == 1:
             self.output_box.config(state=tk.DISABLED)
 
+        ttk.Label(settings, text="Тема оформления:").grid(row=4, column=0, sticky=tk.W)
+        self.theme_box = ttk.Combobox(settings, state="readonly", width=44)
+        self.theme_box.grid(row=5, column=0, sticky=tk.EW, pady=(2, 6))
+        self.theme_box["values"] = self.theme_names
+        self.select_value(self.theme_box, self.theme_names, self.config.get("theme"), "Неон")
+
+        checks = tk.Frame(settings)
+        checks.grid(row=6, column=0, sticky=tk.EW, pady=(2, 2))
+        self.ultra_var = tk.BooleanVar(value=bool(self.config.get("ultra", False)))
+        self.voice_var = tk.BooleanVar(value=bool(self.config.get("voice_on", True)))
+        self.ultra_check = tk.Checkbutton(
+            checks, text="Ультра-звук", variable=self.ultra_var,
+            command=self.save_settings, font=("Segoe UI", 10),
+        )
+        self.ultra_check.pack(side=tk.LEFT)
+        self.voice_check = tk.Checkbutton(
+            checks, text="Без озвучки (не слышать себя)", variable=self.voice_var,
+            command=self.save_settings, font=("Segoe UI", 10),
+        )
+        self.voice_check.pack(side=tk.LEFT, padx=(16, 0))
+
         settings.columnconfigure(0, weight=1)
         self.input_box.bind("<<ComboboxSelected>>", self.save_settings)
         self.output_box.bind("<<ComboboxSelected>>", self.save_settings)
+        self.theme_box.bind("<<ComboboxSelected>>", self.on_theme_change)
 
-        self.status_label = tk.Label(root, text=self.initial_status(), font=("Segoe UI", 11), fg="#555")
+        self.status_label = tk.Label(root, text=self.initial_status(), font=("Segoe UI", 11))
         self.status_label.pack(pady=(10, 4))
 
         self.log = tk.Text(
@@ -270,11 +326,12 @@ class App:
             state=tk.DISABLED,
             font=("Segoe UI", 12),
             relief=tk.FLAT,
-            bg="#f5f5f5",
             padx=12,
             pady=8,
         )
         self.log.pack(fill=tk.BOTH, expand=True, padx=20, pady=(8, 20))
+
+        self.apply_theme(self.theme_box.get())
 
         if self.model_dir is None:
             messagebox.showwarning(
@@ -295,6 +352,32 @@ class App:
     def set_status(self, text):
         self.status_label.config(text=text)
 
+    def apply_theme(self, name):
+        theme = THEMES.get(name, THEMES["Неон"])
+        self.root.config(bg=theme["bg"])
+        self.toggle_button.config(
+            bg=theme["btn"], fg=theme["btn_text"],
+            activebackground=theme["btn_active"], activeforeground=theme["btn_text"],
+        )
+        if not self.recognizing:
+            self.toggle_button.config(text="▶  СТАРТ")
+        self.status_label.config(bg=theme["bg"], fg=theme["status"])
+        self.log.config(bg=theme["log_bg"], fg=theme["log_fg"],
+                        insertbackground=theme["fg"])
+        for widget in (self.ultra_check, self.voice_check):
+            widget.config(bg=theme["bg"], fg=theme["fg"],
+                          activebackground=theme["bg"], selectcolor=theme["log_bg"],
+                          highlightthickness=0)
+        self.ultra_check.master.config(bg=theme["bg"])
+        style = ttk.Style(self.root)
+        style.configure("TLabelframe", background=theme["bg"], bordercolor=theme["accent"])
+        style.configure("TLabelframe.Label", background=theme["bg"], foreground=theme["accent"])
+        style.configure("TLabel", background=theme["bg"], foreground=theme["fg"])
+
+    def on_theme_change(self, _event=None):
+        self.apply_theme(self.theme_box.get())
+        self.save_settings()
+
     @staticmethod
     def select_value(combobox, values, preferred, fallback):
         if preferred in values:
@@ -305,7 +388,13 @@ class App:
             combobox.current(0)
 
     def save_settings(self, _event=None):
-        save_config({"microphone": self.input_box.get(), "output": self.output_box.get()})
+        save_config_file({
+            "microphone": self.input_box.get(),
+            "output": self.output_box.get(),
+            "theme": self.theme_box.get(),
+            "ultra": bool(self.ultra_var.get()),
+            "voice_on": bool(self.voice_var.get()),
+        })
 
     def selected_input_index(self):
         name = self.input_box.get()
@@ -369,9 +458,14 @@ class App:
         self.output_box.config(state=state)
         self.input_box.config(state=tk.DISABLED if running else "readonly")
         if running:
-            self.toggle_button.config(text="■  СТОП", bg="#b3402e", activebackground="#8f3225")
+            self.toggle_button.config(text="■  СТОП", bg="#b3402e",
+                                      activebackground="#8f3225", fg="white",
+                                      activeforeground="white")
         else:
-            self.toggle_button.config(text="▶  СТАРТ", bg="#2d8a3e", activebackground="#256f33")
+            theme = THEMES.get(self.theme_box.get(), THEMES["Неон"])
+            self.toggle_button.config(text="▶  СТАРТ", bg=theme["btn"],
+                                      activebackground=theme["btn_active"],
+                                      fg=theme["btn_text"], activeforeground=theme["btn_text"])
 
     def audio_callback(self, indata, frames, time_info, status):
         self.audio_queue.put(bytes(indata))
@@ -394,8 +488,10 @@ class App:
     def handle_final(self, text):
         if self.tts is not None and self.tts.speaking.is_set():
             return
-        self.tts_queue.put((text, self.output_box.get()))
         self.ui_queue.put(("log", text))
+        if not self.voice_var.get():
+            return
+        self.tts_queue.put((text, self.output_box.get(), self.ultra_var.get()))
 
     def on_tts_state(self, speaking):
         self.ui_queue.put(("tts", speaking))
