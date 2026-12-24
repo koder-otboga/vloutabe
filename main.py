@@ -18,6 +18,7 @@ BLOCK_SIZE = 4000
 SPEAK_TAIL = 0.5
 DEFAULT_INPUT = "Микрофон по умолчанию"
 DEFAULT_OUTPUT = "Выход по умолчанию"
+DEFAULT_VOICE = "Голос по умолчанию"
 CONFIG_FILE = "config.json"
 SVSF_IS_XML = 8
 
@@ -120,6 +121,20 @@ def list_tone_outputs():
     return devices
 
 
+def list_tts_voices():
+    voices = []
+    voice = create_sapi_voice()
+    if voice is None:
+        return voices
+    try:
+        collection = voice.GetVoices()
+        for i in range(collection.Count):
+            voices.append(collection.Item(i).GetDescription())
+    except Exception:
+        pass
+    return voices
+
+
 TONE_MIN_HZ = 300
 TONE_MAX_HZ = 22000
 
@@ -169,11 +184,11 @@ class TtsWorker(threading.Thread):
                 continue
             if item is None:
                 break
-            text, output_name, ultra = item
+            text, output_name, ultra, voice_name, volume, rate = item
             self.speaking.set()
             self.on_state(True)
-            if not self.speak_sapi(text, output_name, ultra):
-                self.speak_pyttsx3(text, output_name)
+            if not self.speak_sapi(text, output_name, ultra, voice_name, volume, rate):
+                self.speak_pyttsx3(text, output_name, voice_name, volume, rate)
             time.sleep(SPEAK_TAIL)
             self.speaking.clear()
             self.on_state(False)
@@ -203,7 +218,7 @@ class TtsWorker(threading.Thread):
         safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         return '<rate speed="5"><pitch middle="8">' + safe + "</pitch></rate>"
 
-    def speak_sapi(self, text, output_name, ultra):
+    def speak_sapi(self, text, output_name, ultra, voice_name, volume, rate):
         voice = self.sapi_voice
         if voice is None:
             voice = create_sapi_voice()
@@ -214,6 +229,7 @@ class TtsWorker(threading.Thread):
             text = self.wrap_ultra(text)
         try:
             self.apply_output(voice, output_name)
+            self.apply_voice(voice, voice_name, volume, rate)
             voice.Speak(text, SVSF_IS_XML)
             return True
         except Exception:
@@ -227,12 +243,50 @@ class TtsWorker(threading.Thread):
                 return False
 
     @staticmethod
-    def speak_pyttsx3(text, output_name):
+    def apply_voice(voice, voice_name, volume, rate):
+        try:
+            if volume is not None:
+                voice.Volume = max(0, min(100, int(volume)))
+        except Exception:
+            pass
+        try:
+            if rate:
+                voice.Rate = max(-10, min(10, int(rate)))
+        except Exception:
+            pass
+        if not voice_name or voice_name == DEFAULT_VOICE:
+            return
+        try:
+            collection = voice.GetVoices()
+            for i in range(collection.Count):
+                candidate = collection.Item(i)
+                if candidate.GetDescription() == voice_name:
+                    voice.Voice = candidate
+                    break
+        except Exception:
+            pass
+
+    @staticmethod
+    def speak_pyttsx3(text, output_name, voice_name, volume, rate):
         try:
             engine = pyttsx3.init()
             driver_voice = getattr(getattr(engine, "_driver", None), "_tts", None)
             if driver_voice is None:
                 driver_voice = getattr(getattr(engine, "_driver", None), "_proxy", None)
+            try:
+                if volume is not None:
+                    engine.setProperty("volume", max(0.0, min(1.0, int(volume) / 100.0)))
+                if rate:
+                    engine.setProperty("rate", 170 + int(rate) * 20)
+                if voice_name and voice_name != DEFAULT_VOICE and driver_voice is not None:
+                    collection = driver_voice.GetVoices()
+                    for i in range(collection.Count):
+                        candidate = collection.Item(i)
+                        if candidate.GetDescription() == voice_name:
+                            driver_voice.Voice = candidate
+                            break
+            except Exception:
+                pass
             if driver_voice is not None and output_name and output_name != DEFAULT_OUTPUT:
                 try:
                     outputs = driver_voice.GetAudioOutputs()
@@ -335,6 +389,7 @@ class App:
         self.input_devices = list_input_devices()
         self.output_devices = list_output_devices()
         self.tone_devices = list_tone_outputs()
+        self.tts_voices = list_tts_voices()
         self.theme_names = list(THEMES.keys())
         self.tone = None
         self.tone_hz = int(self.config.get("tone_hz", 1000))
@@ -375,6 +430,37 @@ class App:
         self.theme_box["values"] = self.theme_names
         self.select_value(self.theme_box, self.theme_names, self.config.get("theme"), "Неон")
 
+        voice_values = [DEFAULT_VOICE] + self.tts_voices
+        ttk.Label(settings, text="Голос (качество):").grid(row=6, column=0, sticky=tk.W)
+        self.voice_box = ttk.Combobox(settings, state="readonly", width=44)
+        self.voice_box.grid(row=7, column=0, sticky=tk.EW, pady=(2, 6))
+        self.voice_box["values"] = voice_values
+        self.select_value(self.voice_box, voice_values,
+                          self.config.get("voice_name"), DEFAULT_VOICE)
+        if len(voice_values) == 1:
+            self.voice_box.config(state=tk.DISABLED)
+
+        quality = tk.Frame(settings)
+        quality.grid(row=8, column=0, sticky=tk.EW, pady=(2, 6))
+        ttk.Label(quality, text="Громкость:").pack(side=tk.LEFT)
+        self.volume_scale = tk.Scale(
+            quality, from_=50, to=100, orient=tk.HORIZONTAL, showvalue=False,
+            resolution=5, length=130, command=self.on_quality_change,
+        )
+        self.volume_scale.set(int(self.config.get("voice_volume", 100)))
+        self.volume_scale.pack(side=tk.LEFT, padx=(6, 0))
+        self.volume_value = tk.Label(quality, text=f"{self.volume_scale.get()}%", width=5)
+        self.volume_value.pack(side=tk.LEFT)
+        ttk.Label(quality, text="Скорость:").pack(side=tk.LEFT, padx=(16, 0))
+        self.rate_scale = tk.Scale(
+            quality, from_=-5, to=5, orient=tk.HORIZONTAL, showvalue=False,
+            resolution=1, length=110, command=self.on_quality_change,
+        )
+        self.rate_scale.set(int(self.config.get("voice_rate", 0)))
+        self.rate_scale.pack(side=tk.LEFT, padx=(6, 0))
+        self.rate_value = tk.Label(quality, text=self.format_rate(), width=5)
+        self.rate_value.pack(side=tk.LEFT)
+
         checks = tk.Frame(settings)
         checks.grid(row=6, column=0, sticky=tk.EW, pady=(2, 2))
         self.ultra_var = tk.BooleanVar(value=bool(self.config.get("ultra", False)))
@@ -396,6 +482,7 @@ class App:
         self.input_box.bind("<<ComboboxSelected>>", self.save_settings)
         self.output_box.bind("<<ComboboxSelected>>", self.save_settings)
         self.theme_box.bind("<<ComboboxSelected>>", self.on_theme_change)
+        self.voice_box.bind("<<ComboboxSelected>>", self.save_settings)
 
         ultra = ttk.LabelFrame(root, text=" Ультра-звук ", padding=(10, 4, 10, 8))
         ultra.pack(fill=tk.X, padx=20, pady=(8, 0))
@@ -491,6 +578,17 @@ class App:
                                 highlightbackground=theme["bg"],
                                 activebackground=theme["accent"])
         self.tone_slider.master.config(bg=theme["bg"])
+        self.volume_scale.config(bg=theme["bg"], fg=theme["fg"],
+                                 troughcolor=theme["log_bg"],
+                                 highlightbackground=theme["bg"],
+                                 activebackground=theme["accent"])
+        self.rate_scale.config(bg=theme["bg"], fg=theme["fg"],
+                               troughcolor=theme["log_bg"],
+                               highlightbackground=theme["bg"],
+                               activebackground=theme["accent"])
+        self.volume_scale.master.config(bg=theme["bg"])
+        self.volume_value.config(bg=theme["bg"], fg=theme["fg"])
+        self.rate_value.config(bg=theme["bg"], fg=theme["fg"])
         style = ttk.Style(self.root)
         style.configure("TLabelframe", background=theme["bg"], bordercolor=theme["accent"])
         style.configure("TLabelframe.Label", background=theme["bg"], foreground=theme["accent"])
@@ -518,6 +616,9 @@ class App:
             "voice_on": bool(self.voice_var.get()),
             "tone_hz": self.tone_hz,
             "tone_output": self.tone_box.get(),
+            "voice_name": self.voice_box.get(),
+            "voice_volume": self.volume_scale.get(),
+            "voice_rate": self.rate_scale.get(),
         })
 
     def selected_input_index(self):
@@ -657,13 +758,30 @@ class App:
                 if partial:
                     self.ui_queue.put(("partial", partial))
 
+    def format_rate(self):
+        rate = self.rate_scale.get()
+        if rate == 0:
+            return "норм"
+        return ("+" if rate > 0 else "") + str(rate)
+
+    def on_quality_change(self, _value=None):
+        self.volume_value.config(text=f"{self.volume_scale.get()}%")
+        self.rate_value.config(text=self.format_rate())
+
     def handle_final(self, text):
         if self.tts is not None and self.tts.speaking.is_set():
             return
         self.ui_queue.put(("log", text))
         if not self.voice_var.get():
             return
-        self.tts_queue.put((text, self.output_box.get(), self.ultra_var.get()))
+        self.tts_queue.put((
+            text,
+            self.output_box.get(),
+            self.ultra_var.get(),
+            self.voice_box.get(),
+            self.volume_scale.get(),
+            self.rate_scale.get(),
+        ))
 
     def on_tts_state(self, speaking):
         self.ui_queue.put(("tts", speaking))
