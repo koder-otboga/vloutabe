@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+from array import array
 from tkinter import messagebox, ttk
 
 import pyttsx3
@@ -137,6 +138,8 @@ def list_tts_voices():
 
 TONE_MIN_HZ = 300
 TONE_MAX_HZ = 22000
+
+LIVE_EFFECTS = ("Без эффекта", "Робот", "Выше", "Ниже", "Эхо")
 
 
 def slider_to_hz(position):
@@ -368,12 +371,149 @@ class TonePlayer(threading.Thread):
         self.stop_event.set()
 
 
+class LiveChanger(threading.Thread):
+    SAMPLE_RATE = 48000
+    GRAIN = 1024
+    ECHO_LEN = 12000
+    RING_HZ = 50.0
+
+    def __init__(self, effect_getter, input_index_getter, output_index_getter, on_error):
+        super().__init__(daemon=True)
+        self.effect_getter = effect_getter
+        self.input_index_getter = input_index_getter
+        self.output_index_getter = output_index_getter
+        self.on_error = on_error
+        self.stop_event = threading.Event()
+        self.blocks = queue.Queue()
+        self.out_buf = bytearray()
+        self.ring_phase = 0.0
+        self.echo_pos = 0
+        self.echo_buf = array("h", bytes(2 * self.ECHO_LEN))
+        self.pitch_buf = array("h")
+        self.read_pos = 0.0
+
+    def run(self):
+        try:
+            in_stream = sd.RawInputStream(
+                samplerate=self.SAMPLE_RATE, blocksize=480, dtype="int16",
+                channels=1, device=self.input_index_getter(),
+                callback=self.input_callback,
+            )
+            out_stream = sd.RawOutputStream(
+                samplerate=self.SAMPLE_RATE, blocksize=480, dtype="int16",
+                channels=1, device=self.output_index_getter(),
+                callback=self.output_callback,
+            )
+            in_stream.start()
+            out_stream.start()
+        except Exception as exc:
+            self.on_error(str(exc))
+            return
+        while not self.stop_event.is_set():
+            try:
+                data = self.blocks.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if data is None:
+                break
+            try:
+                self.out_buf.extend(self.process(data))
+            except Exception:
+                pass
+        for stream in (in_stream, out_stream):
+            try:
+                stream.stop()
+                stream.close()
+            except Exception:
+                pass
+
+    def input_callback(self, indata, frames, time_info, status):
+        self.blocks.put(bytes(indata))
+
+    def output_callback(self, outdata, frames, time_info, status):
+        need = frames * 2
+        buf = self.out_buf
+        if len(buf) >= need:
+            outdata[:] = bytes(buf[:need])
+            del buf[:need]
+        else:
+            chunk = bytes(buf)
+            del buf[:]
+            chunk += b"\x00" * (need - len(chunk))
+            outdata[:] = chunk
+
+    def process(self, data):
+        effect = self.effect_getter()
+        if effect == "Робот":
+            return self.ring_mod(data)
+        if effect == "Выше":
+            return self.pitch_shift(data, 1.5)
+        if effect == "Ниже":
+            return self.pitch_shift(data, 0.65)
+        if effect == "Эхо":
+            return self.echo_effect(data)
+        return data
+
+    @staticmethod
+    def clip(value):
+        return max(-32768, min(32767, int(value)))
+
+    def ring_mod(self, data):
+        samples = array("h", data)
+        step = 2.0 * math.pi * self.RING_HZ / self.SAMPLE_RATE
+        out = array("h", bytes(len(samples) * 2))
+        for i, sample in enumerate(samples):
+            out[i] = self.clip(sample * 1.6 * math.sin(self.ring_phase + step * i))
+        self.ring_phase = (self.ring_phase + step * len(samples)) % (2.0 * math.pi)
+        return out.tobytes()
+
+    def pitch_shift(self, data, factor):
+        samples = array("h", data)
+        self.pitch_buf.extend(samples)
+        if len(self.pitch_buf) - self.read_pos > 4 * self.GRAIN:
+            self.read_pos += self.GRAIN
+        out = array("h", bytes(len(samples) * 2))
+        for i in range(len(samples)):
+            index = int(self.read_pos)
+            if index + 1 >= len(self.pitch_buf):
+                out[i] = self.pitch_buf[-1] if len(self.pitch_buf) else 0
+                continue
+            frac = self.read_pos - index
+            value = self.pitch_buf[index] + (self.pitch_buf[index + 1] - self.pitch_buf[index]) * frac
+            out[i] = self.clip(value)
+            self.read_pos += factor
+            if self.read_pos >= len(self.pitch_buf) - 2:
+                self.read_pos -= self.GRAIN
+                if self.read_pos < 0:
+                    self.read_pos = 0.0
+        keep_from = int(self.read_pos) - 1
+        if keep_from > 0:
+            del self.pitch_buf[:keep_from]
+            self.read_pos -= keep_from
+        return out.tobytes()
+
+    def echo_effect(self, data):
+        samples = array("h", data)
+        out = array("h", bytes(len(samples) * 2))
+        for i, sample in enumerate(samples):
+            d = (self.echo_pos + i) % self.ECHO_LEN
+            value = self.clip(sample + 0.45 * self.echo_buf[d])
+            out[i] = value
+            self.echo_buf[d] = value
+        self.echo_pos = (self.echo_pos + len(samples)) % self.ECHO_LEN
+        return out.tobytes()
+
+    def stop(self):
+        self.stop_event.set()
+        self.blocks.put(None)
+
+
 class App:
     def __init__(self, root):
         self.root = root
         root.title("Robot Voice")
-        root.geometry("560x520")
-        root.minsize(460, 420)
+        root.geometry("560x640")
+        root.minsize(460, 560)
 
         self.config = load_config()
         self.model_dir = find_model_dir()
@@ -516,6 +656,30 @@ class App:
         ultra.columnconfigure(0, weight=1)
         self.tone_box.bind("<<ComboboxSelected>>", self.on_tone_device_change)
 
+        live = ttk.LabelFrame(root, text=" Живой режим (эффекты как в VoiceMod) ", padding=(10, 4, 10, 8))
+        live.pack(fill=tk.X, padx=20, pady=(8, 0))
+        live_row = tk.Frame(live)
+        live_row.grid(row=0, column=0, sticky=tk.EW)
+        self.live_var = tk.BooleanVar(value=False)
+        self.live_check = tk.Checkbutton(
+            live_row, text="Включить", variable=self.live_var,
+            command=self.toggle_live, font=("Segoe UI", 10),
+        )
+        self.live_check.pack(side=tk.LEFT)
+        ttk.Label(live_row, text="Эффект:").pack(side=tk.LEFT, padx=(16, 4))
+        self.live_effect_box = ttk.Combobox(live_row, state="readonly", width=16)
+        self.live_effect_box.pack(side=tk.LEFT)
+        self.live_effect_box["values"] = list(LIVE_EFFECTS)
+        self.select_value(self.live_effect_box, list(LIVE_EFFECTS),
+                          self.config.get("live_effect"), "Робот")
+        self.live_hint = tk.Label(
+            live,
+            text="Наденьте наушники — иначе микрофон услышит эффект из колонок",
+            font=("Segoe UI", 9),
+        )
+        self.live_hint.grid(row=1, column=0, sticky=tk.W, pady=(4, 0))
+        live.columnconfigure(0, weight=1)
+
         self.status_label = tk.Label(root, text=self.initial_status(), font=("Segoe UI", 11))
         self.status_label.pack(pady=(10, 4))
 
@@ -589,6 +753,11 @@ class App:
         self.volume_scale.master.config(bg=theme["bg"])
         self.volume_value.config(bg=theme["bg"], fg=theme["fg"])
         self.rate_value.config(bg=theme["bg"], fg=theme["fg"])
+        self.live_check.config(bg=theme["bg"], fg=theme["fg"],
+                               activebackground=theme["bg"], selectcolor=theme["log_bg"],
+                               highlightthickness=0)
+        self.live_check.master.config(bg=theme["bg"])
+        self.live_hint.config(bg=theme["bg"], fg=theme["status"])
         style = ttk.Style(self.root)
         style.configure("TLabelframe", background=theme["bg"], bordercolor=theme["accent"])
         style.configure("TLabelframe.Label", background=theme["bg"], foreground=theme["accent"])
@@ -619,6 +788,7 @@ class App:
             "voice_name": self.voice_box.get(),
             "voice_volume": self.volume_scale.get(),
             "voice_rate": self.rate_scale.get(),
+            "live_effect": self.live_effect_box.get(),
         })
 
     def selected_input_index(self):
@@ -675,6 +845,33 @@ class App:
             self.tone_var.set(True)
             self.start_tone()
         self.save_settings()
+
+    def toggle_live(self):
+        if self.live is not None:
+            self.stop_live()
+        else:
+            self.start_live()
+        self.save_settings()
+
+    def start_live(self):
+        self.live = LiveChanger(
+            lambda: self.live_effect_box.get(),
+            self.selected_input_index,
+            self.selected_tone_index,
+            self.on_live_error,
+        )
+        self.live.start()
+        self.live_check.config(text="Включить (работает)")
+
+    def stop_live(self):
+        if self.live is not None:
+            self.live.stop()
+            self.live = None
+        self.live_var.set(False)
+        self.live_check.config(text="Включить")
+
+    def on_live_error(self, message):
+        self.ui_queue.put(("live_error", message))
 
     def toggle(self):
         if self.recognizing:
@@ -808,6 +1005,9 @@ class App:
                 elif kind == "tone_error":
                     self.stop_tone()
                     messagebox.showerror("Ошибка ультра-звука", payload[0])
+                elif kind == "live_error":
+                    self.stop_live()
+                    messagebox.showerror("Ошибка живого режима", payload[0])
         except queue.Empty:
             pass
         self.root.after(100, self.poll_ui)
@@ -815,6 +1015,7 @@ class App:
     def on_close(self):
         self.save_settings()
         self.stop_tone()
+        self.stop_live()
         self.stop()
         self.root.after(200, self.root.destroy)
 
