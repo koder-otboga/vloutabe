@@ -20,6 +20,7 @@ echo Building RobotVoice.exe (takes a few minutes)...
 pyinstaller --noconfirm --onefile --windowed --name RobotVoice ^
     --add-data "model;model" ^
     --collect-all vosk ^
+    --collect-all customtkinter ^
     --hidden-import pyttsx3.drivers ^
     --hidden-import pyttsx3.drivers.sapi5 ^
     --hidden-import comtypes ^

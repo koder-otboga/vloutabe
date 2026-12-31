@@ -8,8 +8,9 @@ import threading
 import time
 import tkinter as tk
 from array import array
-from tkinter import messagebox, ttk
+from tkinter import messagebox
 
+import customtkinter as ctk
 import pyttsx3
 import sounddevice as sd
 from vosk import KaldiRecognizer, Model
@@ -24,31 +25,11 @@ CONFIG_FILE = "config.json"
 SVSF_IS_XML = 8
 
 THEMES = {
-    "Неон": {
-        "bg": "#0d0d1f", "fg": "#e8f6ff", "accent": "#00f0ff",
-        "log_bg": "#131332", "log_fg": "#9dffe0", "status": "#8fd8ff",
-        "btn": "#00f0ff", "btn_text": "#04121f", "btn_active": "#00c4d6",
-    },
-    "Фиолетовый неон": {
-        "bg": "#160b26", "fg": "#f3e8ff", "accent": "#d24bff",
-        "log_bg": "#211238", "log_fg": "#f0c8ff", "status": "#dda6ff",
-        "btn": "#d24bff", "btn_text": "#1c0526", "btn_active": "#a832cc",
-    },
-    "Зелёный неон": {
-        "bg": "#0a1a12", "fg": "#e8fff0", "accent": "#39ff88",
-        "log_bg": "#0f2a1c", "log_fg": "#a8ffc8", "status": "#8fe8b8",
-        "btn": "#39ff88", "btn_text": "#03140b", "btn_active": "#2bd06c",
-    },
-    "Тёмная": {
-        "bg": "#2b2b2b", "fg": "#f0f0f0", "accent": "#8ab4f8",
-        "log_bg": "#383838", "log_fg": "#e0e0e0", "status": "#b8b8b8",
-        "btn": "#4a7dbd", "btn_text": "#ffffff", "btn_active": "#3a629a",
-    },
-    "Светлая": {
-        "bg": "#f2f2f2", "fg": "#222222", "accent": "#2d8a3e",
-        "log_bg": "#ffffff", "log_fg": "#111111", "status": "#555555",
-        "btn": "#2d8a3e", "btn_text": "#ffffff", "btn_active": "#256f33",
-    },
+    "Неон": {"mode": "dark", "btn": "#00E5FF", "hover": "#00B8D4", "btn_text": "#00121A", "accent": "#00E5FF"},
+    "Фиолетовый неон": {"mode": "dark", "btn": "#B24BF3", "hover": "#8E2FC7", "btn_text": "#FFFFFF", "accent": "#C77DFF"},
+    "Зелёный неон": {"mode": "dark", "btn": "#2EE88A", "hover": "#1FB96B", "btn_text": "#04120B", "accent": "#4BFFA8"},
+    "Тёмная": {"mode": "dark", "btn": "#4A7DBD", "hover": "#3A629A", "btn_text": "#FFFFFF", "accent": "#8AB4F8"},
+    "Светлая": {"mode": "light", "btn": "#2D8A3E", "hover": "#256F33", "btn_text": "#FFFFFF", "accent": "#2D8A3E"},
 }
 
 
@@ -134,23 +115,6 @@ def list_tts_voices():
     except Exception:
         pass
     return voices
-
-
-TONE_MIN_HZ = 300
-TONE_MAX_HZ = 22000
-
-LIVE_EFFECTS = ("Без эффекта", "Робот", "Выше", "Ниже", "Эхо")
-
-
-def slider_to_hz(position):
-    t = max(0.0, min(1.0, float(position) / 1000.0))
-    return int(round(TONE_MIN_HZ * (TONE_MAX_HZ / TONE_MIN_HZ) ** t))
-
-
-def hz_to_slider(hz):
-    hz = max(TONE_MIN_HZ, min(TONE_MAX_HZ, int(hz)))
-    t = math.log(hz / TONE_MIN_HZ) / math.log(TONE_MAX_HZ / TONE_MIN_HZ)
-    return int(round(t * 1000))
 
 
 def load_config():
@@ -508,12 +472,29 @@ class LiveChanger(threading.Thread):
         self.blocks.put(None)
 
 
+TONE_MIN_HZ = 300
+TONE_MAX_HZ = 22000
+
+LIVE_EFFECTS = ("Без эффекта", "Робот", "Выше", "Ниже", "Эхо")
+
+
+def slider_to_hz(position):
+    t = max(0.0, min(1.0, float(position) / 1000.0))
+    return int(round(TONE_MIN_HZ * (TONE_MAX_HZ / TONE_MIN_HZ) ** t))
+
+
+def hz_to_slider(hz):
+    hz = max(TONE_MIN_HZ, min(TONE_MAX_HZ, int(hz)))
+    t = math.log(hz / TONE_MIN_HZ) / math.log(TONE_MAX_HZ / TONE_MIN_HZ)
+    return int(round(t * 1000))
+
+
 class App:
     def __init__(self, root):
         self.root = root
         root.title("Robot Voice")
-        root.geometry("560x640")
-        root.minsize(460, 560)
+        root.geometry("620x780")
+        root.minsize(520, 700)
 
         self.config = load_config()
         self.model_dir = find_model_dir()
@@ -525,176 +506,193 @@ class App:
         self.stream = None
         self.recognizing = False
         self.tts = None
+        self.tone = None
+        self.live = None
 
         self.input_devices = list_input_devices()
         self.output_devices = list_output_devices()
         self.tone_devices = list_tone_outputs()
         self.tts_voices = list_tts_voices()
         self.theme_names = list(THEMES.keys())
-        self.tone = None
         self.tone_hz = int(self.config.get("tone_hz", 1000))
 
-        self.toggle_button = tk.Button(
-            root,
-            text="▶  СТАРТ",
-            font=("Segoe UI", 18, "bold"),
-            relief=tk.FLAT,
-            cursor="hand2",
-            command=self.toggle,
+        theme_name = self.config.get("theme")
+        if theme_name not in THEMES:
+            theme_name = "Неон"
+        self.current_theme = THEMES[theme_name]
+        self.card_titles = []
+        self.combos = []
+
+        header = ctk.CTkFrame(root, fg_color="transparent")
+        header.pack(fill="x", padx=20, pady=(16, 2))
+        ctk.CTkLabel(header, text="🎤 Robot Voice", font=("Segoe UI", 26, "bold")).pack(side="left")
+        theme_wrap = ctk.CTkFrame(header, fg_color="transparent")
+        theme_wrap.pack(side="right")
+        ctk.CTkLabel(theme_wrap, text="Тема:", font=("Segoe UI", 12)).pack(side="left", padx=(0, 6))
+        self.theme_box = ctk.CTkComboBox(
+            theme_wrap, values=self.theme_names, width=170, state="readonly",
+            command=self.on_theme_change,
         )
-        self.toggle_button.pack(fill=tk.X, ipady=18, padx=20, pady=(16, 8))
+        self.theme_box.set(theme_name)
+        self.theme_box.pack(side="left")
+        self.combos.append(self.theme_box)
 
-        settings = ttk.LabelFrame(root, text=" Настройки ", padding=(10, 4, 10, 8))
-        settings.pack(fill=tk.X, padx=20)
+        self.toggle_button = ctk.CTkButton(
+            root, text="▶  СТАРТ", font=("Segoe UI", 20, "bold"),
+            height=60, corner_radius=16, command=self.toggle,
+        )
+        self.toggle_button.pack(fill="x", padx=20, pady=(8, 12))
 
-        ttk.Label(settings, text="Микрофон (вход):").grid(row=0, column=0, sticky=tk.W)
-        self.input_box = ttk.Combobox(settings, state="readonly", width=44)
-        self.input_box.grid(row=1, column=0, sticky=tk.EW, pady=(2, 6))
-        self.input_box["values"] = [name for name, _ in self.input_devices]
-        self.select_value(self.input_box, [name for name, _ in self.input_devices],
-                          self.config.get("microphone"), DEFAULT_INPUT)
+        self.rec_card = self.make_card("Распознавание и озвучка")
+        self.rec_card.pack(fill="x", padx=20, pady=(0, 10))
+        inner = ctk.CTkFrame(self.rec_card, fg_color="transparent")
+        inner.pack(fill="x", padx=14, pady=(2, 12))
+        inner.grid_columnconfigure(1, weight=1)
 
-        ttk.Label(settings, text="Выход звука:").grid(row=2, column=0, sticky=tk.W)
-        self.output_box = ttk.Combobox(settings, state="readonly", width=44)
-        self.output_box.grid(row=3, column=0, sticky=tk.EW, pady=(2, 6))
+        self.status_label = ctk.CTkLabel(
+            inner, text=self.initial_status(), font=("Segoe UI", 12), anchor="w",
+        )
+        self.status_label.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(2, 8))
+
+        ctk.CTkLabel(inner, text="Микрофон:", width=110, anchor="w", font=("Segoe UI", 12)).grid(row=1, column=0, sticky="w", pady=3)
+        input_values = [name for name, _ in self.input_devices]
+        self.input_box = ctk.CTkComboBox(inner, values=input_values, state="readonly")
+        self.input_box.grid(row=1, column=1, sticky="ew", pady=3)
+        self.select_value(self.input_box, input_values, self.config.get("microphone"), DEFAULT_INPUT)
+        self.combos.append(self.input_box)
+
+        ctk.CTkLabel(inner, text="Выход звука:", width=110, anchor="w", font=("Segoe UI", 12)).grid(row=2, column=0, sticky="w", pady=3)
         output_values = [DEFAULT_OUTPUT] + self.output_devices
-        self.output_box["values"] = output_values
-        self.select_value(self.output_box, output_values,
-                          self.config.get("output"), DEFAULT_OUTPUT)
+        self.output_box = ctk.CTkComboBox(inner, values=output_values, state="readonly")
+        self.output_box.grid(row=2, column=1, sticky="ew", pady=3)
+        self.select_value(self.output_box, output_values, self.config.get("output"), DEFAULT_OUTPUT)
         if len(output_values) == 1:
-            self.output_box.config(state=tk.DISABLED)
+            self.output_box.configure(state="disabled")
+        self.combos.append(self.output_box)
 
-        ttk.Label(settings, text="Тема оформления:").grid(row=4, column=0, sticky=tk.W)
-        self.theme_box = ttk.Combobox(settings, state="readonly", width=44)
-        self.theme_box.grid(row=5, column=0, sticky=tk.EW, pady=(2, 6))
-        self.theme_box["values"] = self.theme_names
-        self.select_value(self.theme_box, self.theme_names, self.config.get("theme"), "Неон")
-
+        ctk.CTkLabel(inner, text="Голос:", width=110, anchor="w", font=("Segoe UI", 12)).grid(row=3, column=0, sticky="w", pady=3)
         voice_values = [DEFAULT_VOICE] + self.tts_voices
-        ttk.Label(settings, text="Голос (качество):").grid(row=6, column=0, sticky=tk.W)
-        self.voice_box = ttk.Combobox(settings, state="readonly", width=44)
-        self.voice_box.grid(row=7, column=0, sticky=tk.EW, pady=(2, 6))
-        self.voice_box["values"] = voice_values
-        self.select_value(self.voice_box, voice_values,
-                          self.config.get("voice_name"), DEFAULT_VOICE)
+        self.voice_box = ctk.CTkComboBox(inner, values=voice_values, state="readonly")
+        self.voice_box.grid(row=3, column=1, sticky="ew", pady=3)
+        self.select_value(self.voice_box, voice_values, self.config.get("voice_name"), DEFAULT_VOICE)
         if len(voice_values) == 1:
-            self.voice_box.config(state=tk.DISABLED)
+            self.voice_box.configure(state="disabled")
+        self.combos.append(self.voice_box)
 
-        quality = tk.Frame(settings)
-        quality.grid(row=8, column=0, sticky=tk.EW, pady=(2, 6))
-        ttk.Label(quality, text="Громкость:").pack(side=tk.LEFT)
-        self.volume_scale = tk.Scale(
-            quality, from_=50, to=100, orient=tk.HORIZONTAL, showvalue=False,
-            resolution=5, length=130, command=self.on_quality_change,
+        quality = ctk.CTkFrame(inner, fg_color="transparent")
+        quality.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(6, 2))
+        ctk.CTkLabel(quality, text="Громкость:", width=90, anchor="w", font=("Segoe UI", 12)).pack(side="left")
+        self.volume_scale = ctk.CTkSlider(
+            quality, from_=50, to=100, number_of_steps=10, width=140,
+            command=self.on_quality_change,
         )
         self.volume_scale.set(int(self.config.get("voice_volume", 100)))
-        self.volume_scale.pack(side=tk.LEFT, padx=(6, 0))
-        self.volume_value = tk.Label(quality, text=f"{self.volume_scale.get()}%", width=5)
-        self.volume_value.pack(side=tk.LEFT)
-        ttk.Label(quality, text="Скорость:").pack(side=tk.LEFT, padx=(16, 0))
-        self.rate_scale = tk.Scale(
-            quality, from_=-5, to=5, orient=tk.HORIZONTAL, showvalue=False,
-            resolution=1, length=110, command=self.on_quality_change,
+        self.volume_scale.pack(side="left", padx=(4, 6))
+        self.volume_value = ctk.CTkLabel(quality, text=f"{self.volume_scale.get()}%", width=48, font=("Segoe UI", 12, "bold"))
+        self.volume_value.pack(side="left")
+        ctk.CTkLabel(quality, text="Скорость:", width=76, anchor="e", font=("Segoe UI", 12)).pack(side="left", padx=(14, 0))
+        self.rate_scale = ctk.CTkSlider(
+            quality, from_=-5, to=5, number_of_steps=10, width=120,
+            command=self.on_quality_change,
         )
         self.rate_scale.set(int(self.config.get("voice_rate", 0)))
-        self.rate_scale.pack(side=tk.LEFT, padx=(6, 0))
-        self.rate_value = tk.Label(quality, text=self.format_rate(), width=5)
-        self.rate_value.pack(side=tk.LEFT)
+        self.rate_scale.pack(side="left", padx=(4, 6))
+        self.rate_value = ctk.CTkLabel(quality, text=self.format_rate(), width=48, font=("Segoe UI", 12, "bold"))
+        self.rate_value.pack(side="left")
 
-        checks = tk.Frame(settings)
-        checks.grid(row=6, column=0, sticky=tk.EW, pady=(2, 2))
+        checks = ctk.CTkFrame(inner, fg_color="transparent")
+        checks.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(6, 0))
         self.ultra_var = tk.BooleanVar(value=bool(self.config.get("ultra", False)))
-        self.voice_var = tk.BooleanVar(value=bool(self.config.get("voice_on", True)))
-        self.ultra_check = tk.Checkbutton(
+        self.ultra_check = ctk.CTkCheckBox(
             checks, text="Ультра-звук", variable=self.ultra_var,
-            command=self.save_settings, font=("Segoe UI", 10),
+            command=self.save_settings, checkbox_width=20, checkbox_height=20,
+            font=("Segoe UI", 12),
         )
-        self.ultra_check.pack(side=tk.LEFT)
-        self.voice_check = tk.Checkbutton(
+        self.ultra_check.pack(side="left")
+        self.voice_var = tk.BooleanVar(value=bool(self.config.get("voice_on", True)))
+        self.voice_check = ctk.CTkCheckBox(
             checks, text="Без озвучки (не слышать себя)", variable=self.voice_var,
-            command=self.save_settings, font=("Segoe UI", 10),
+            command=self.save_settings, checkbox_width=20, checkbox_height=20,
+            font=("Segoe UI", 12),
         )
-        self.voice_check.pack(side=tk.LEFT, padx=(16, 0))
+        self.voice_check.pack(side="left", padx=(14, 0))
 
-        checks.columnconfigure(0, weight=1)
+        self.input_box.configure(command=lambda _v: self.save_settings())
+        self.output_box.configure(command=lambda _v: self.save_settings())
+        self.voice_box.configure(command=lambda _v: self.save_settings())
 
-        settings.columnconfigure(0, weight=1)
-        self.input_box.bind("<<ComboboxSelected>>", self.save_settings)
-        self.output_box.bind("<<ComboboxSelected>>", self.save_settings)
-        self.theme_box.bind("<<ComboboxSelected>>", self.on_theme_change)
-        self.voice_box.bind("<<ComboboxSelected>>", self.save_settings)
+        self.tone_card = self.make_card("Ультра-звук (генератор тона)")
+        self.tone_card.pack(fill="x", padx=20, pady=(0, 10))
+        tone_inner = ctk.CTkFrame(self.tone_card, fg_color="transparent")
+        tone_inner.pack(fill="x", padx=14, pady=(2, 12))
 
-        ultra = ttk.LabelFrame(root, text=" Ультра-звук ", padding=(10, 4, 10, 8))
-        ultra.pack(fill=tk.X, padx=20, pady=(8, 0))
-
-        ultra_row = tk.Frame(ultra)
-        ultra_row.grid(row=0, column=0, sticky=tk.EW)
+        tone_row = ctk.CTkFrame(tone_inner, fg_color="transparent")
+        tone_row.pack(fill="x")
         self.tone_var = tk.BooleanVar(value=False)
-        self.tone_check = tk.Checkbutton(
-            ultra_row, text="Пищать", variable=self.tone_var,
-            command=self.toggle_tone, font=("Segoe UI", 10),
+        self.tone_check = ctk.CTkCheckBox(
+            tone_row, text="Пищать", variable=self.tone_var,
+            command=self.toggle_tone, checkbox_width=20, checkbox_height=20,
+            font=("Segoe UI", 12),
         )
-        self.tone_check.pack(side=tk.LEFT)
-        ttk.Label(ultra_row, text="Выход:").pack(side=tk.LEFT, padx=(16, 4))
-        self.tone_box = ttk.Combobox(ultra_row, state="readonly", width=34)
-        self.tone_box.pack(side=tk.LEFT)
-        self.tone_box["values"] = [name for name, _ in self.tone_devices]
-        self.select_value(self.tone_box, [name for name, _ in self.tone_devices],
-                          self.config.get("tone_output"), DEFAULT_OUTPUT)
+        self.tone_check.pack(side="left")
+        ctk.CTkLabel(tone_row, text="Выход:", font=("Segoe UI", 12)).pack(side="left", padx=(16, 4))
+        tone_values = [name for name, _ in self.tone_devices]
+        self.tone_box = ctk.CTkComboBox(tone_row, values=tone_values, state="readonly")
+        self.tone_box.pack(side="left", fill="x", expand=True)
+        self.select_value(self.tone_box, tone_values, self.config.get("tone_output"), DEFAULT_OUTPUT)
+        self.combos.append(self.tone_box)
+        self.tone_box.configure(command=lambda _v: self.on_tone_device_change())
 
-        slider_row = tk.Frame(ultra)
-        slider_row.grid(row=1, column=0, sticky=tk.EW, pady=(4, 0))
-        self.tone_slider = tk.Scale(
-            slider_row, from_=0, to=1000, showvalue=False, orient=tk.HORIZONTAL,
-            resolution=1, command=self.on_tone_slide, length=360,
+        tone_slider_row = ctk.CTkFrame(tone_inner, fg_color="transparent")
+        tone_slider_row.pack(fill="x", pady=(8, 0))
+        self.tone_slider = ctk.CTkSlider(
+            tone_slider_row, from_=0, to=1000, number_of_steps=1000,
+            command=self.on_tone_slide,
         )
         self.tone_slider.set(hz_to_slider(self.tone_hz))
-        self.tone_slider.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.hz_label = tk.Label(slider_row, text=self.format_hz(), font=("Segoe UI", 10, "bold"), width=9)
-        self.hz_label.pack(side=tk.LEFT, padx=(10, 0))
+        self.tone_slider.pack(side="left", fill="x", expand=True)
+        self.hz_label = ctk.CTkLabel(
+            tone_slider_row, text=self.format_hz(), width=90,
+            font=("Segoe UI", 13, "bold"),
+        )
+        self.hz_label.pack(side="left", padx=(10, 0))
 
-        ultra.columnconfigure(0, weight=1)
-        self.tone_box.bind("<<ComboboxSelected>>", self.on_tone_device_change)
+        self.live_card = self.make_card("Живой режим (эффекты как в VoiceMod)")
+        self.live_card.pack(fill="x", padx=20, pady=(0, 10))
+        live_inner = ctk.CTkFrame(self.live_card, fg_color="transparent")
+        live_inner.pack(fill="x", padx=14, pady=(2, 12))
 
-        live = ttk.LabelFrame(root, text=" Живой режим (эффекты как в VoiceMod) ", padding=(10, 4, 10, 8))
-        live.pack(fill=tk.X, padx=20, pady=(8, 0))
-        live_row = tk.Frame(live)
-        live_row.grid(row=0, column=0, sticky=tk.EW)
+        live_row = ctk.CTkFrame(live_inner, fg_color="transparent")
+        live_row.pack(fill="x")
         self.live_var = tk.BooleanVar(value=False)
-        self.live_check = tk.Checkbutton(
+        self.live_check = ctk.CTkCheckBox(
             live_row, text="Включить", variable=self.live_var,
-            command=self.toggle_live, font=("Segoe UI", 10),
-        )
-        self.live_check.pack(side=tk.LEFT)
-        ttk.Label(live_row, text="Эффект:").pack(side=tk.LEFT, padx=(16, 4))
-        self.live_effect_box = ttk.Combobox(live_row, state="readonly", width=16)
-        self.live_effect_box.pack(side=tk.LEFT)
-        self.live_effect_box["values"] = list(LIVE_EFFECTS)
-        self.select_value(self.live_effect_box, list(LIVE_EFFECTS),
-                          self.config.get("live_effect"), "Робот")
-        self.live_hint = tk.Label(
-            live,
-            text="Наденьте наушники — иначе микрофон услышит эффект из колонок",
-            font=("Segoe UI", 9),
-        )
-        self.live_hint.grid(row=1, column=0, sticky=tk.W, pady=(4, 0))
-        live.columnconfigure(0, weight=1)
-
-        self.status_label = tk.Label(root, text=self.initial_status(), font=("Segoe UI", 11))
-        self.status_label.pack(pady=(10, 4))
-
-        self.log = tk.Text(
-            root,
-            wrap=tk.WORD,
-            state=tk.DISABLED,
+            command=self.toggle_live, checkbox_width=20, checkbox_height=20,
             font=("Segoe UI", 12),
-            relief=tk.FLAT,
-            padx=12,
-            pady=8,
         )
-        self.log.pack(fill=tk.BOTH, expand=True, padx=20, pady=(8, 20))
+        self.live_check.pack(side="left")
+        ctk.CTkLabel(live_row, text="Эффект:", font=("Segoe UI", 12)).pack(side="left", padx=(16, 4))
+        self.live_effect_box = ctk.CTkComboBox(live_row, values=list(LIVE_EFFECTS), state="readonly", width=150)
+        self.live_effect_box.pack(side="left")
+        self.select_value(self.live_effect_box, list(LIVE_EFFECTS), self.config.get("live_effect"), "Робот")
+        self.combos.append(self.live_effect_box)
+        self.live_effect_box.configure(command=lambda _v: self.save_settings())
 
-        self.apply_theme(self.theme_box.get())
+        self.live_hint = ctk.CTkLabel(
+            live_inner,
+            text="Наденьте наушники — иначе микрофон услышит эффект из колонок",
+            font=("Segoe UI", 11),
+            anchor="w",
+        )
+        self.live_hint.pack(fill="x", pady=(6, 0))
+
+        self.log_card = self.make_card("Распознанный текст")
+        self.log_card.pack(fill="both", expand=True, padx=20, pady=(0, 16))
+        self.log = ctk.CTkTextbox(self.log_card, wrap="word", font=("Segoe UI", 12))
+        self.log.pack(fill="both", expand=True, padx=12, pady=(2, 12))
+        self.log.configure(state="disabled")
+
+        self.apply_theme(theme_name)
 
         if self.model_dir is None:
             messagebox.showwarning(
@@ -707,64 +705,47 @@ class App:
         root.after(100, self.poll_ui)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
 
+    def make_card(self, title):
+        card = ctk.CTkFrame(self.root, corner_radius=14, border_width=2,
+                            border_color=self.current_theme["accent"])
+        ctk.CTkLabel(
+            card, text=title, font=("Segoe UI", 13, "bold"),
+            text_color=self.current_theme["accent"], anchor="w",
+        ).pack(fill="x", padx=14, pady=(10, 2))
+        self.card_titles.append(card)
+        return card
+
     def initial_status(self):
         if self.model_dir is None:
             return "Модель не найдена — скачайте новый RobotVoice.exe"
         return "Нажмите СТАРТ и говорите"
 
     def set_status(self, text):
-        self.status_label.config(text=text)
+        self.status_label.configure(text=text)
 
     def apply_theme(self, name):
         theme = THEMES.get(name, THEMES["Неон"])
-        self.root.config(bg=theme["bg"])
-        self.toggle_button.config(
-            bg=theme["btn"], fg=theme["btn_text"],
-            activebackground=theme["btn_active"], activeforeground=theme["btn_text"],
-        )
+        self.current_theme = theme
+        ctk.set_appearance_mode(theme["mode"])
         if not self.recognizing:
-            self.toggle_button.config(text="▶  СТАРТ")
-        self.status_label.config(bg=theme["bg"], fg=theme["status"])
-        self.log.config(bg=theme["log_bg"], fg=theme["log_fg"],
-                        insertbackground=theme["fg"])
-        for widget in (self.ultra_check, self.voice_check):
-            widget.config(bg=theme["bg"], fg=theme["fg"],
-                          activebackground=theme["bg"], selectcolor=theme["log_bg"],
-                          highlightthickness=0)
-        self.ultra_check.master.config(bg=theme["bg"])
-        self.tone_check.config(bg=theme["bg"], fg=theme["fg"],
-                               activebackground=theme["bg"], selectcolor=theme["log_bg"],
-                               highlightthickness=0)
-        self.tone_check.master.config(bg=theme["bg"])
-        self.hz_label.config(bg=theme["bg"], fg=theme["accent"])
-        self.tone_slider.config(bg=theme["bg"], fg=theme["fg"],
-                                troughcolor=theme["log_bg"],
-                                highlightbackground=theme["bg"],
-                                activebackground=theme["accent"])
-        self.tone_slider.master.config(bg=theme["bg"])
-        self.volume_scale.config(bg=theme["bg"], fg=theme["fg"],
-                                 troughcolor=theme["log_bg"],
-                                 highlightbackground=theme["bg"],
-                                 activebackground=theme["accent"])
-        self.rate_scale.config(bg=theme["bg"], fg=theme["fg"],
-                               troughcolor=theme["log_bg"],
-                               highlightbackground=theme["bg"],
-                               activebackground=theme["accent"])
-        self.volume_scale.master.config(bg=theme["bg"])
-        self.volume_value.config(bg=theme["bg"], fg=theme["fg"])
-        self.rate_value.config(bg=theme["bg"], fg=theme["fg"])
-        self.live_check.config(bg=theme["bg"], fg=theme["fg"],
-                               activebackground=theme["bg"], selectcolor=theme["log_bg"],
-                               highlightthickness=0)
-        self.live_check.master.config(bg=theme["bg"])
-        self.live_hint.config(bg=theme["bg"], fg=theme["status"])
-        style = ttk.Style(self.root)
-        style.configure("TLabelframe", background=theme["bg"], bordercolor=theme["accent"])
-        style.configure("TLabelframe.Label", background=theme["bg"], foreground=theme["accent"])
-        style.configure("TLabel", background=theme["bg"], foreground=theme["fg"])
+            self.toggle_button.configure(
+                text="▶  СТАРТ", fg_color=theme["btn"],
+                hover_color=theme["hover"], text_color=theme["btn_text"],
+            )
+        for card in self.card_titles:
+            card.configure(border_color=theme["accent"])
+        for label in (self.status_label, self.hz_label, self.volume_value,
+                      self.rate_value, self.live_hint):
+            label.configure(text_color=theme["accent"])
+        for check in (self.ultra_check, self.voice_check, self.tone_check, self.live_check):
+            check.configure(fg_color=theme["accent"], hover_color=theme["hover"])
+        for slider in (self.volume_scale, self.rate_scale, self.tone_slider):
+            slider.configure(progress_color=theme["accent"])
+        for combo in self.combos:
+            combo.configure(button_color=theme["hover"], button_hover_color=theme["btn"])
 
-    def on_theme_change(self, _event=None):
-        self.apply_theme(self.theme_box.get())
+    def on_theme_change(self, value):
+        self.apply_theme(value)
         self.save_settings()
 
     @staticmethod
@@ -774,7 +755,7 @@ class App:
         elif fallback in values:
             combobox.set(fallback)
         elif values:
-            combobox.current(0)
+            combobox.set(values[0])
 
     def save_settings(self, _event=None):
         save_config_file({
@@ -798,12 +779,22 @@ class App:
                 return index
         return None
 
+    def format_rate(self):
+        rate = int(round(self.rate_scale.get()))
+        if rate == 0:
+            return "норм"
+        return ("+" if rate > 0 else "") + str(rate)
+
+    def on_quality_change(self, _value=None):
+        self.volume_value.configure(text=f"{int(self.volume_scale.get())}%")
+        self.rate_value.configure(text=self.format_rate())
+
     def format_hz(self):
         return f"{self.tone_hz} Гц"
 
-    def on_tone_slide(self, position):
-        self.tone_hz = slider_to_hz(position)
-        self.hz_label.config(text=self.format_hz())
+    def on_tone_slide(self, value):
+        self.tone_hz = slider_to_hz(value)
+        self.hz_label.configure(text=self.format_hz())
 
     def selected_tone_index(self):
         name = self.tone_box.get()
@@ -811,67 +802,6 @@ class App:
             if device_name == name:
                 return index
         return None
-
-    def toggle_tone(self):
-        if self.tone is not None:
-            self.stop_tone()
-        else:
-            self.start_tone()
-        self.save_settings()
-
-    def start_tone(self):
-        try:
-            self.tone = TonePlayer(lambda: self.tone_hz, self.selected_tone_index(),
-                                   self.on_tone_error)
-            self.tone.start()
-            self.tone_check.config(text="Пищать (вкл)")
-        except Exception:
-            self.tone = None
-
-    def stop_tone(self):
-        if self.tone is not None:
-            self.tone.stop()
-            self.tone = None
-        self.tone_var.set(False)
-        self.tone_check.config(text="Пищать")
-
-    def on_tone_error(self, message):
-        self.ui_queue.put(("tone_error", message))
-
-    def on_tone_device_change(self, _event=None):
-        was_on = self.tone is not None
-        if was_on:
-            self.stop_tone()
-            self.tone_var.set(True)
-            self.start_tone()
-        self.save_settings()
-
-    def toggle_live(self):
-        if self.live is not None:
-            self.stop_live()
-        else:
-            self.start_live()
-        self.save_settings()
-
-    def start_live(self):
-        self.live = LiveChanger(
-            lambda: self.live_effect_box.get(),
-            self.selected_input_index,
-            self.selected_tone_index,
-            self.on_live_error,
-        )
-        self.live.start()
-        self.live_check.config(text="Включить (работает)")
-
-    def stop_live(self):
-        if self.live is not None:
-            self.live.stop()
-            self.live = None
-        self.live_var.set(False)
-        self.live_check.config(text="Включить")
-
-    def on_live_error(self, message):
-        self.ui_queue.put(("live_error", message))
 
     def toggle(self):
         if self.recognizing:
@@ -924,18 +854,20 @@ class App:
         self.set_status("Остановлено")
 
     def set_running(self, running):
-        state = tk.NORMAL if len(self.output_box["values"]) > 1 else tk.DISABLED
-        self.output_box.config(state=state)
-        self.input_box.config(state=tk.DISABLED if running else "readonly")
+        state = "normal" if len(self.output_box.cget("values")) > 1 else "disabled"
+        self.output_box.configure(state=state)
+        self.input_box.configure(state="disabled" if running else "readonly")
         if running:
-            self.toggle_button.config(text="■  СТОП", bg="#b3402e",
-                                      activebackground="#8f3225", fg="white",
-                                      activeforeground="white")
+            self.toggle_button.configure(
+                text="■  СТОП", fg_color="#C0392B", hover_color="#96281B",
+                text_color="#FFFFFF",
+            )
         else:
-            theme = THEMES.get(self.theme_box.get(), THEMES["Неон"])
-            self.toggle_button.config(text="▶  СТАРТ", bg=theme["btn"],
-                                      activebackground=theme["btn_active"],
-                                      fg=theme["btn_text"], activeforeground=theme["btn_text"])
+            theme = self.current_theme
+            self.toggle_button.configure(
+                text="▶  СТАРТ", fg_color=theme["btn"], hover_color=theme["hover"],
+                text_color=theme["btn_text"],
+            )
 
     def audio_callback(self, indata, frames, time_info, status):
         self.audio_queue.put(bytes(indata))
@@ -954,16 +886,6 @@ class App:
                 partial = json.loads(self.recognizer.PartialResult()).get("partial", "")
                 if partial:
                     self.ui_queue.put(("partial", partial))
-
-    def format_rate(self):
-        rate = self.rate_scale.get()
-        if rate == 0:
-            return "норм"
-        return ("+" if rate > 0 else "") + str(rate)
-
-    def on_quality_change(self, _value=None):
-        self.volume_value.config(text=f"{self.volume_scale.get()}%")
-        self.rate_value.config(text=self.format_rate())
 
     def handle_final(self, text):
         if self.tts is not None and self.tts.speaking.is_set():
@@ -991,10 +913,10 @@ class App:
                     if self.recognizing and not (self.tts and self.tts.speaking.is_set()):
                         self.set_status("Слушаю: " + payload[0])
                 elif kind == "log":
-                    self.log.config(state=tk.NORMAL)
-                    self.log.insert(tk.END, payload[0] + "\n")
-                    self.log.see(tk.END)
-                    self.log.config(state=tk.DISABLED)
+                    self.log.configure(state="normal")
+                    self.log.insert("end", payload[0] + "\n")
+                    self.log.see("end")
+                    self.log.configure(state="disabled")
                 elif kind == "status":
                     self.set_status(payload[0])
                 elif kind == "tts":
@@ -1012,6 +934,67 @@ class App:
             pass
         self.root.after(100, self.poll_ui)
 
+    def toggle_tone(self):
+        if self.tone is not None:
+            self.stop_tone()
+        else:
+            self.start_tone()
+        self.save_settings()
+
+    def start_tone(self):
+        try:
+            self.tone = TonePlayer(lambda: self.tone_hz, self.selected_tone_index(),
+                                   self.on_tone_error)
+            self.tone.start()
+            self.tone_check.configure(text="Пищать (вкл)")
+        except Exception:
+            self.tone = None
+
+    def stop_tone(self):
+        if self.tone is not None:
+            self.tone.stop()
+            self.tone = None
+        self.tone_var.set(False)
+        self.tone_check.configure(text="Пищать")
+
+    def on_tone_error(self, message):
+        self.ui_queue.put(("tone_error", message))
+
+    def on_tone_device_change(self):
+        was_on = self.tone is not None
+        if was_on:
+            self.stop_tone()
+            self.tone_var.set(True)
+            self.start_tone()
+        self.save_settings()
+
+    def toggle_live(self):
+        if self.live is not None:
+            self.stop_live()
+        else:
+            self.start_live()
+        self.save_settings()
+
+    def start_live(self):
+        self.live = LiveChanger(
+            lambda: self.live_effect_box.get(),
+            self.selected_input_index,
+            self.selected_tone_index,
+            self.on_live_error,
+        )
+        self.live.start()
+        self.live_check.configure(text="Включить (работает)")
+
+    def stop_live(self):
+        if self.live is not None:
+            self.live.stop()
+            self.live = None
+        self.live_var.set(False)
+        self.live_check.configure(text="Включить")
+
+    def on_live_error(self, message):
+        self.ui_queue.put(("live_error", message))
+
     def on_close(self):
         self.save_settings()
         self.stop_tone()
@@ -1021,7 +1004,9 @@ class App:
 
 
 def main():
-    root = tk.Tk()
+    ctk.set_appearance_mode("dark")
+    ctk.set_default_color_theme("blue")
+    root = ctk.CTk()
     App(root)
     root.mainloop()
 
