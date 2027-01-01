@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict');
-const { FightModel } = require('../app/src/main/assets/game.js');
+const { FightModel, TECHNIQUES, OPPONENTS, defaultProgress } = require('../app/src/main/assets/game.js');
 
-function createGame() {
+function createGame(options = {}) {
     const game = new FightModel();
-    game.start();
+    game.start(options);
     game.updateAI = () => {};
     game.enemy.x = game.player.x + 60;
     return game;
@@ -63,6 +63,47 @@ function step(game, frames) {
     game.update(0.04);
     assert.equal(game.state, 'gameover');
     assert.equal(game.winner, 'draw');
+}
+
+{
+    const game = createGame({ weapon: 'neon', armor: 'iron', opponent: 'ronin' });
+    assert.equal(game.player.maxHealth, 120);
+    assert.equal(game.player.damageMultiplier, 1.2);
+    assert.equal(game.player.damageReduction, 0.1);
+    assert.equal(game.enemy.maxHealth, 100);
+    assert.equal(game.enemy.label, 'Ронин');
+    game.press('punch');
+    step(game, 24);
+    assert.ok(game.enemy.health < 93);
+}
+
+{
+    const game = createGame({ armor: 'lunar', opponent: 'rookie' });
+    assert.equal(game.player.maxHealth, 140);
+    assert.equal(game.player.damageReduction, 0.2);
+    assert.equal(game.enemy.maxHealth, 80);
+}
+
+for (const technique of TECHNIQUES) {
+    const game = createGame({ techniques: [technique.id] });
+    technique.sequence.forEach(action => game.press(action));
+    assert.equal(game.player.technique.id, technique.id);
+    step(game, 45);
+    assert.ok(game.enemy.health < 100);
+}
+
+{
+    const game = createGame();
+    game.press('punch');
+    step(game, 50);
+    assert.equal(game.comboSequence.length, 0);
+}
+
+{
+    const progress = defaultProgress();
+    assert.equal(progress.coins, 120);
+    assert.equal(progress.unlocked[0], OPPONENTS[0].id);
+    assert.equal(OPPONENTS.length, 4);
 }
 
 console.log('Game model tests passed');

@@ -10,17 +10,66 @@
 <body>
 <main id="game-shell">
     <canvas id="game" width="960" height="540" aria-label="Игровое поле Ночного ринга"></canvas>
+    <section id="menu-screen" class="menu-screen">
+        <header class="menu-header">
+            <div class="brand">
+                <p class="kicker">НОЧНОЙ РИНГ</p>
+                <h2>Карта противников</h2>
+            </div>
+            <nav class="menu-nav" aria-label="Разделы меню">
+                <button type="button" data-menu="map" class="active">Карта</button>
+                <button type="button" data-menu="shop">Магазин</button>
+                <button type="button" data-menu="techniques">Приёмы</button>
+            </nav>
+            <div class="currency"><span>МОНЕТЫ</span><strong id="coins-label">120</strong></div>
+        </header>
+        <div id="map-view" class="menu-view map-view">
+            <div class="map-layout">
+                <div id="world-map" class="world-map">
+                    <svg class="map-route" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true">
+                        <path d="M72 214 C135 92 176 92 216 105 S320 226 372 198 S478 54 528 84" />
+                    </svg>
+                    <div id="map-nodes"></div>
+                    <p class="map-hint">Побеждай, открывай новые арены и собирай монеты</p>
+                </div>
+                <aside class="opponent-panel">
+                    <p class="kicker">ВЫБРАННЫЙ БОЕЦ</p>
+                    <h3 id="opponent-name">Новичок</h3>
+                    <p id="opponent-title" class="opponent-title">Уличный боец</p>
+                    <p id="opponent-description" class="opponent-description"></p>
+                    <div id="opponent-stats" class="stats"></div>
+                    <button id="fight-button" class="primary-button" type="button">СРАЖАТЬСЯ</button>
+                </aside>
+            </div>
+        </div>
+        <div id="shop-view" class="menu-view hidden">
+            <div class="view-heading">
+                <div><p class="kicker">СИЛА В ДЕТАЛЯХ</p><h3>Магазин снаряжения</h3></div>
+                <p>Оружие усиливает удары, броня добавляет здоровье и снижает урон.</p>
+            </div>
+            <div id="shop-content"></div>
+        </div>
+        <div id="techniques-view" class="menu-view hidden">
+            <div class="view-heading">
+                <div><p class="kicker">СТУДИЯ БОЕВЫХ ПРИЁМОВ</p><h3>Изучаемые комбинации</h3></div>
+                <p>Изучи приём, затем повтори последовательность кнопок во время боя.</p>
+            </div>
+            <div id="techniques-content"></div>
+        </div>
+    </section>
     <button id="pause-button" type="button" aria-label="Пауза">II</button>
-    <section id="overlay" class="overlay">
+    <div id="combo-status" class="hidden" aria-live="polite"></div>
+    <section id="overlay" class="overlay hidden">
         <div class="panel">
-            <p class="kicker">ОРИГИНАЛЬНЫЙ МОБИЛЬНЫЙ ФАЙТЕР</p>
-            <h1 id="overlay-title">НОЧНОЙ<br><span>РИНГ</span></h1>
-            <p id="overlay-text">Сразись с тенью в офлайн-арене.<br>Управляй дистанцией, блоком и энергией.</p>
-            <button id="overlay-button" type="button">НАЧАТЬ БОЙ</button>
+            <p class="kicker">НОЧНОЙ РИНГ</p>
+            <h1 id="overlay-title">ПАУЗА</h1>
+            <p id="overlay-text"></p>
+            <button id="overlay-button" class="primary-button" type="button">ПРОДОЛЖИТЬ</button>
+            <button id="overlay-secondary" class="secondary-button hidden" type="button">К КАРТЕ</button>
             <p class="keyboard-hint">A / D — движение · W — прыжок · J / K — удары · L — блок · I — особая атака</p>
         </div>
     </section>
-    <div id="touch-controls" aria-label="Сенсорное управление">
+    <div id="touch-controls" class="hidden" aria-label="Сенсорное управление">
         <div class="control-group movement">
             <button type="button" data-control="left" aria-label="Влево">←</button>
             <button type="button" data-control="right" aria-label="Вправо">→</button>

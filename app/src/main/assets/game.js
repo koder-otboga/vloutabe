@@ -7,11 +7,45 @@
     const ATTACKS = {
         punch: { startup: 0.08, active: 0.09, recovery: 0.16, damage: 7, range: 78, energy: 7, knockback: 18 },
         kick: { startup: 0.16, active: 0.11, recovery: 0.24, damage: 12, range: 102, energy: 12, knockback: 28 },
-        special: { startup: 0.24, active: 0.16, recovery: 0.34, damage: 22, range: 126, energy: 30, knockback: 46 }
+        special: { startup: 0.24, active: 0.16, recovery: 0.34, damage: 22, range: 126, energy: 30, knockback: 46, heavy: true }
     };
+    const WEAPONS = [
+        { id: 'street', name: 'Уличный посох', price: 0, damage: 1, color: '#67e8f9', description: 'Базовое оружие с равномерным уроном.' },
+        { id: 'neon', name: 'Неоновый клинок', price: 100, damage: 1.2, color: '#22d3ee', description: 'Лёгкий клинок с усиленным уроном на 20%.' },
+        { id: 'eclipse', name: 'Затменный меч', price: 220, damage: 1.45, color: '#c084fc', description: 'Редкое оружие с уроном на 45% больше.' }
+    ];
+    const ARMORS = [
+        { id: 'cloth', name: 'Городская куртка', price: 0, health: 0, reduction: 0, color: '#94a3b8', description: 'Лёгкая защита без штрафов к скорости.' },
+        { id: 'iron', name: 'Стальная броня', price: 120, health: 20, reduction: 0.1, color: '#fbbf24', description: '+20 здоровья и снижение входящего урона на 10%.' },
+        { id: 'lunar', name: 'Лунный доспех', price: 240, health: 40, reduction: 0.2, color: '#c4b5fd', description: '+40 здоровья и снижение входящего урона на 20%.' }
+    ];
+    const TECHNIQUES = [
+        { id: 'double_punch', name: 'Двойной импульс', sequence: ['punch', 'punch'], price: 70, damage: 15, energy: 10, startup: 0.12, active: 0.12, recovery: 0.22, range: 92, knockback: 24, color: '#67e8f9', heavy: true, description: 'Два быстрых удара в одной цепочке.' },
+        { id: 'moon_kick', name: 'Лунный разворот', sequence: ['kick', 'punch'], price: 140, damage: 21, energy: 18, startup: 0.18, active: 0.14, recovery: 0.26, range: 112, knockback: 34, color: '#22d3ee', heavy: true, description: 'Разворот ногой с финальным ударом рукой.' },
+        { id: 'shadow_break', name: 'Теневой разрыв', sequence: ['punch', 'kick', 'special'], price: 220, damage: 34, energy: 28, startup: 0.26, active: 0.18, recovery: 0.34, range: 140, knockback: 52, color: '#c084fc', heavy: true, description: 'Длинная цепочка с мощным финальным ударом.' }
+    ];
+    const OPPONENTS = [
+        { id: 'rookie', name: 'Новичок', title: 'Уличный боец', health: 80, damage: 0.8, reward: 70, ai: 0.75, mapX: 12, mapY: 68, color: '#67e8f9', description: 'Быстрый противник с непостоянной защитой. Хорошая первая арена.' },
+        { id: 'ronin', name: 'Ронин', title: 'Хранитель моста', health: 100, damage: 1, reward: 100, ai: 1, mapX: 36, mapY: 35, color: '#a78bfa', requires: 'rookie', description: 'Сбалансированный боец, который умеет вовремя блокировать.' },
+        { id: 'nightblade', name: 'Ночной клинок', title: 'Тень неона', health: 120, damage: 1.15, reward: 150, ai: 1.15, mapX: 62, mapY: 66, color: '#f0abfc', requires: 'ronin', description: 'Агрессивный противник с сильными ударами и быстрой реакцией.' },
+        { id: 'sovereign', name: 'Повелитель тени', title: 'Финальная арена', health: 145, damage: 1.3, reward: 240, ai: 1.3, mapX: 86, mapY: 28, color: '#fb7185', requires: 'nightblade', description: 'Финальный босс с максимальным здоровьем и агрессией.' }
+    ];
 
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
     const duration = attack => attack.startup + attack.active + attack.recovery;
+    const findItem = (items, id) => items.find(item => item.id === id);
+    const isStrike = action => Object.prototype.hasOwnProperty.call(ATTACKS, action);
+    const defaultProgress = () => ({
+        coins: 120,
+        unlocked: ['rookie'],
+        defeated: [],
+        weapons: ['street'],
+        armors: ['cloth'],
+        weapon: 'street',
+        armor: 'cloth',
+        techniques: [],
+        selectedOpponent: 'rookie'
+    });
 
     class Fighter {
         constructor(x, facing, label) {
@@ -20,9 +54,19 @@
             this.vy = 0;
             this.facing = facing;
             this.label = label;
+            this.maxHealth = 100;
             this.health = 100;
             this.energy = 100;
+            this.damageMultiplier = 1;
+            this.damageReduction = 0;
+            this.speed = 220;
+            this.aiLevel = 1;
+            this.weapon = WEAPONS[0];
+            this.armor = ARMORS[0];
+            this.color = null;
             this.action = null;
+            this.currentAttack = null;
+            this.technique = null;
             this.actionTime = 0;
             this.hitDone = false;
             this.hitstun = 0;
@@ -48,10 +92,36 @@
             this.aiClock = 0;
             this.winner = null;
             this.events = [];
+            this.currentOpponent = null;
+            this.learnedTechniques = new Set();
+            this.comboSequence = [];
+            this.comboTimer = 0;
+            this.queuedStrike = null;
         }
 
-        start() {
+        start(options = {}) {
             this.reset();
+            const weapon = findItem(WEAPONS, options.weapon) || WEAPONS[0];
+            const armor = findItem(ARMORS, options.armor) || ARMORS[0];
+            const opponent = findItem(OPPONENTS, options.opponent) || null;
+            this.player.weapon = weapon;
+            this.player.armor = armor;
+            this.player.color = weapon.color;
+            this.player.damageMultiplier = weapon.damage;
+            this.player.damageReduction = armor.reduction;
+            this.player.maxHealth = 100 + armor.health;
+            this.player.health = this.player.maxHealth;
+            this.enemy.label = opponent ? opponent.name : 'ТЕНЬ';
+            this.enemy.color = opponent ? opponent.color : '#a78bfa';
+            this.enemy.maxHealth = opponent ? opponent.health : 100;
+            this.enemy.health = this.enemy.maxHealth;
+            this.enemy.damageMultiplier = opponent ? opponent.damage : 1;
+            this.enemy.aiLevel = opponent ? opponent.ai : 1;
+            this.enemy.speed = 190 + 35 * this.enemy.aiLevel;
+            this.enemy.weapon = opponent ? WEAPONS[OPPONENTS.indexOf(opponent) % WEAPONS.length] : WEAPONS[0];
+            this.enemy.armor = opponent ? ARMORS[OPPONENTS.indexOf(opponent) % ARMORS.length] : ARMORS[0];
+            this.currentOpponent = opponent;
+            this.learnedTechniques = new Set(Array.isArray(options.techniques) ? options.techniques : []);
             this.state = 'playing';
         }
 
@@ -67,7 +137,7 @@
             if (action === 'left' || action === 'right' || action === 'block') {
                 this.input[action] = pressed;
             }
-            if (pressed && (action === 'jump' || Object.prototype.hasOwnProperty.call(ATTACKS, action))) {
+            if (pressed && (action === 'jump' || isStrike(action))) {
                 return this.press(action);
             }
             return false;
@@ -80,10 +150,42 @@
             if (action === 'jump') {
                 return this.tryJump(this.player);
             }
-            if (Object.prototype.hasOwnProperty.call(ATTACKS, action)) {
-                return this.tryAttack(this.player, this.enemy, action);
+            if (isStrike(action)) {
+                return this.pressPlayerStrike(action);
             }
             return false;
+        }
+
+        pressPlayerStrike(action) {
+            if (this.player.hitstun > 0 || this.player.blocking) {
+                return false;
+            }
+            const now = this.elapsed;
+            this.comboSequence = this.comboSequence.filter(entry => now - entry.time <= 0.7);
+            this.comboSequence.push({ action, time: now });
+            this.comboTimer = 0.7;
+            const technique = this.findTechnique();
+            if (technique) {
+                this.comboSequence = [];
+                this.comboTimer = 0;
+                return this.tryTechnique(this.player, this.enemy, technique);
+            }
+            if (this.player.action) {
+                this.queuedStrike = action;
+                return true;
+            }
+            return this.tryAttack(this.player, this.enemy, action);
+        }
+
+        findTechnique() {
+            const actions = this.comboSequence.map(entry => entry.action);
+            return TECHNIQUES.find(technique => {
+                if (!this.learnedTechniques.has(technique.id) || actions.length < technique.sequence.length) {
+                    return false;
+                }
+                const offset = actions.length - technique.sequence.length;
+                return technique.sequence.every((action, index) => actions[offset + index] === action);
+            }) || null;
         }
 
         tryJump(fighter) {
@@ -103,10 +205,30 @@
             }
             attacker.energy -= attack.energy;
             attacker.action = name;
+            attacker.currentAttack = attack;
+            attacker.technique = null;
             attacker.actionTime = 0;
             attacker.hitDone = false;
             attacker.facing = defender.x >= attacker.x ? 1 : -1;
-            this.emit('swing', attacker.x, attacker.y - 70, attacker === this.player ? '#67e8f9' : '#a78bfa', 0.2);
+            this.emit('swing', attacker.x, attacker.y - 70, attacker.color || '#67e8f9', 0.2);
+            return true;
+        }
+
+        tryTechnique(attacker, defender, technique) {
+            if (attacker.hitstun > 0 || attacker.blocking || attacker.energy < technique.energy) {
+                return false;
+            }
+            attacker.energy -= technique.energy;
+            attacker.action = `tech:${technique.id}`;
+            attacker.currentAttack = technique;
+            attacker.technique = technique;
+            attacker.actionTime = 0;
+            attacker.hitDone = false;
+            attacker.facing = defender.x >= attacker.x ? 1 : -1;
+            if (attacker === this.player) {
+                this.queuedStrike = null;
+            }
+            this.emit('technique', attacker.x, attacker.y - 90, technique.color, 0.7, { name: technique.name });
             return true;
         }
 
@@ -117,6 +239,12 @@
             dt = clamp(dt, 0, 0.04);
             this.elapsed += dt;
             this.timeLeft = Math.max(0, this.timeLeft - dt);
+            if (this.comboTimer > 0) {
+                this.comboTimer = Math.max(0, this.comboTimer - dt);
+                if (this.comboTimer === 0) {
+                    this.comboSequence = [];
+                }
+            }
             this.updateTimers(this.player, dt);
             this.updateTimers(this.enemy, dt);
             this.updateAI(dt);
@@ -157,12 +285,16 @@
             fighter.blocking = input.block === true && fighter.energy > 0;
             if (!fighter.blocking) {
                 const direction = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-                fighter.x = clamp(fighter.x + direction * 220 * dt, 42, WIDTH - 42);
+                fighter.x = clamp(fighter.x + direction * fighter.speed * dt, 42, WIDTH - 42);
             }
         }
 
         advanceAttack(fighter, opponent, dt) {
-            const attack = ATTACKS[fighter.action];
+            const attack = fighter.currentAttack;
+            if (!attack) {
+                fighter.action = null;
+                return;
+            }
             fighter.actionTime += dt;
             const activeStart = attack.startup;
             const activeEnd = attack.startup + attack.active;
@@ -172,7 +304,14 @@
             }
             if (fighter.actionTime >= duration(attack)) {
                 fighter.action = null;
+                fighter.currentAttack = null;
+                fighter.technique = null;
                 fighter.actionTime = 0;
+                if (fighter === this.player && this.queuedStrike) {
+                    const next = this.queuedStrike;
+                    this.queuedStrike = null;
+                    this.tryAttack(fighter, opponent, next);
+                }
             }
         }
 
@@ -185,27 +324,37 @@
             const blocked = defender.blocking && defender.hitstun <= 0 && !defender.action && defender.energy > 0;
             const hitX = (attacker.x + defender.x) / 2;
             const hitY = defender.y - 72;
+            const rawDamage = attack.damage * attacker.damageMultiplier;
+            const mitigation = 1 - defender.damageReduction;
             if (blocked) {
-                const chipDamage = Math.max(1, attack.damage * 0.18);
+                const chipDamage = Math.max(1, rawDamage * 0.18 * mitigation);
                 defender.health = Math.max(0, defender.health - chipDamage);
-                defender.energy = Math.max(0, defender.energy - attack.damage * 1.4);
+                defender.energy = Math.max(0, defender.energy - rawDamage * 1.4);
                 defender.hitstun = 0.12;
                 defender.x = clamp(defender.x + attacker.facing * attack.knockback * 0.25, 42, WIDTH - 42);
-                this.emit('block', hitX, hitY, '#a78bfa', 0.35);
+                this.emit('block', hitX, hitY, '#a78bfa', 0.35, { damage: Math.round(chipDamage) });
                 if (defender.energy <= 0) {
                     defender.hitstun = 0.55;
                     defender.blocking = false;
                     this.emit('break', hitX, hitY, '#fbbf24', 0.5);
                 }
             } else {
-                defender.health = Math.max(0, defender.health - attack.damage);
-                defender.hitstun = attack === ATTACKS.special ? 0.46 : 0.24;
+                const damage = Math.max(1, rawDamage * mitigation);
+                defender.health = Math.max(0, defender.health - damage);
+                defender.hitstun = attack.heavy ? 0.46 : 0.24;
                 defender.action = null;
+                defender.currentAttack = null;
+                defender.technique = null;
                 defender.actionTime = 0;
                 defender.blocking = false;
                 defender.flash = 0.16;
                 defender.x = clamp(defender.x + attacker.facing * attack.knockback, 42, WIDTH - 42);
-                this.emit('hit', hitX, hitY, attacker === this.player ? '#67e8f9' : '#f0abfc', 0.4);
+                if (defender === this.player) {
+                    this.queuedStrike = null;
+                    this.comboSequence = [];
+                    this.comboTimer = 0;
+                }
+                this.emit('hit', hitX, hitY, attacker.color || '#f0abfc', 0.4, { damage: Math.round(damage) });
             }
             attacker.energy = Math.min(100, attacker.energy + 4);
         }
@@ -226,6 +375,7 @@
         updateAI(dt) {
             const enemy = this.enemy;
             const player = this.player;
+            const aiLevel = enemy.aiLevel || 1;
             if (enemy.action || enemy.hitstun > 0) {
                 this.aiInput.left = false;
                 this.aiInput.right = false;
@@ -236,12 +386,12 @@
             if (this.aiClock > 0) {
                 return;
             }
-            this.aiClock = 0.12 + Math.random() * 0.18;
+            this.aiClock = (0.12 + Math.random() * 0.18) / aiLevel;
             this.aiInput.left = false;
             this.aiInput.right = false;
             this.aiInput.block = false;
             const distance = Math.abs(player.x - enemy.x);
-            if (player.action && distance < 155 && Math.random() < 0.62) {
+            if (player.action && distance < 155 && Math.random() < Math.min(0.9, 0.62 * aiLevel)) {
                 this.aiInput.block = true;
                 return;
             }
@@ -251,7 +401,7 @@
                 } else {
                     this.aiInput.left = true;
                 }
-                if (distance > 230 && Math.random() < 0.08) {
+                if (distance > 230 && Math.random() < 0.08 * aiLevel) {
                     this.tryJump(enemy);
                 }
                 return;
@@ -264,7 +414,7 @@
                 }
                 return;
             }
-            if (distance < 122 && Math.random() < 0.72) {
+            if (distance < 122 && Math.random() < Math.min(0.95, 0.72 * aiLevel)) {
                 const name = enemy.energy >= ATTACKS.special.energy && Math.random() < 0.22
                     ? 'special'
                     : Math.random() < 0.52 ? 'punch' : 'kick';
@@ -278,23 +428,25 @@
             }
             const playerDown = this.player.health <= 0;
             const enemyDown = this.enemy.health <= 0;
+            const playerRatio = this.player.health / this.player.maxHealth;
+            const enemyRatio = this.enemy.health / this.enemy.maxHealth;
             if (playerDown && enemyDown) {
                 this.winner = 'draw';
             } else if (enemyDown) {
                 this.winner = 'player';
             } else if (playerDown) {
                 this.winner = 'enemy';
-            } else if (this.player.health === this.enemy.health) {
+            } else if (Math.abs(playerRatio - enemyRatio) < 0.001) {
                 this.winner = 'draw';
             } else {
-                this.winner = this.player.health > this.enemy.health ? 'player' : 'enemy';
+                this.winner = playerRatio > enemyRatio ? 'player' : 'enemy';
             }
             this.state = 'gameover';
             this.emit('end', WIDTH / 2, 190, this.winner === 'player' ? '#67e8f9' : '#a78bfa', 1);
         }
 
-        emit(type, x, y, color, life) {
-            this.events.push({ type, x, y, color, life, heard: false });
+        emit(type, x, y, color, life, data) {
+            this.events.push(Object.assign({ type, x, y, color, life, heard: false }, data || {}));
         }
     }
 
@@ -302,32 +454,143 @@
         constructor() {
             this.canvas = document.getElementById('game');
             this.ctx = this.canvas.getContext('2d');
+            this.menuScreen = document.getElementById('menu-screen');
+            this.menuViews = {
+                map: document.getElementById('map-view'),
+                shop: document.getElementById('shop-view'),
+                techniques: document.getElementById('techniques-view')
+            };
+            this.mapNodes = document.getElementById('map-nodes');
+            this.shopContent = document.getElementById('shop-content');
+            this.techniquesContent = document.getElementById('techniques-content');
+            this.coinsLabel = document.getElementById('coins-label');
+            this.opponentName = document.getElementById('opponent-name');
+            this.opponentTitle = document.getElementById('opponent-title');
+            this.opponentDescription = document.getElementById('opponent-description');
+            this.opponentStats = document.getElementById('opponent-stats');
+            this.fightButton = document.getElementById('fight-button');
             this.overlay = document.getElementById('overlay');
             this.overlayTitle = document.getElementById('overlay-title');
             this.overlayText = document.getElementById('overlay-text');
             this.overlayButton = document.getElementById('overlay-button');
+            this.overlaySecondary = document.getElementById('overlay-secondary');
             this.pauseButton = document.getElementById('pause-button');
+            this.touchControls = document.getElementById('touch-controls');
+            this.comboStatus = document.getElementById('combo-status');
+            this.progress = this.loadProgress();
+            this.selectedOpponent = this.progress.selectedOpponent;
             this.model = new FightModel();
-            this.overlayMode = 'menu';
+            this.overlayMode = 'result';
             this.lastTime = 0;
             this.audioContext = null;
+            this.shake = 0;
             this.bindEvents();
             this.resize();
-            this.showMenu();
+            this.showMap();
             window.nightRingPause = () => this.pause();
             this.frame = this.frame.bind(this);
             requestAnimationFrame(this.frame);
         }
 
+        loadProgress() {
+            try {
+                const saved = JSON.parse(window.localStorage.getItem('nightRingProgress') || 'null');
+                return this.normalizeProgress(saved || {});
+            } catch (error) {
+                return defaultProgress();
+            }
+        }
+
+        normalizeProgress(raw) {
+            const base = defaultProgress();
+            const progress = Object.assign(base, raw && typeof raw === 'object' ? raw : {});
+            ['unlocked', 'defeated', 'weapons', 'armors', 'techniques'].forEach(key => {
+                if (!Array.isArray(progress[key])) {
+                    progress[key] = base[key];
+                }
+            });
+            progress.coins = Math.max(0, Number(progress.coins) || 0);
+            progress.weapons = progress.weapons.filter(id => findItem(WEAPONS, id));
+            progress.armors = progress.armors.filter(id => findItem(ARMORS, id));
+            progress.techniques = progress.techniques.filter(id => findItem(TECHNIQUES, id));
+            progress.unlocked = progress.unlocked.filter(id => findItem(OPPONENTS, id));
+            progress.defeated = progress.defeated.filter(id => findItem(OPPONENTS, id));
+            if (!progress.unlocked.includes('rookie')) {
+                progress.unlocked.unshift('rookie');
+            }
+            if (!progress.weapons.includes('street')) {
+                progress.weapons.unshift('street');
+            }
+            if (!progress.armors.includes('cloth')) {
+                progress.armors.unshift('cloth');
+            }
+            if (!progress.weapons.includes(progress.weapon)) {
+                progress.weapon = 'street';
+            }
+            if (!progress.armors.includes(progress.armor)) {
+                progress.armor = 'cloth';
+            }
+            if (!progress.unlocked.includes(progress.selectedOpponent)) {
+                progress.selectedOpponent = progress.unlocked[0];
+            }
+            return progress;
+        }
+
+        saveProgress() {
+            try {
+                window.localStorage.setItem('nightRingProgress', JSON.stringify(this.progress));
+            } catch (error) {
+                return;
+            }
+        }
+
         bindEvents() {
+            document.querySelectorAll('[data-menu]').forEach(button => {
+                button.addEventListener('click', () => this.showMenuView(button.dataset.menu));
+            });
+            this.mapNodes.addEventListener('click', event => {
+                const button = event.target.closest('[data-opponent]');
+                if (!button || button.disabled) {
+                    return;
+                }
+                this.selectedOpponent = button.dataset.opponent;
+                this.progress.selectedOpponent = this.selectedOpponent;
+                this.saveProgress();
+                this.renderMap();
+            });
+            this.fightButton.addEventListener('click', () => this.startFight());
+            this.shopContent.addEventListener('click', event => {
+                const button = event.target.closest('button');
+                if (!button) {
+                    return;
+                }
+                if (button.dataset.buy) {
+                    this.buyItem(button.dataset.kind, button.dataset.buy);
+                } else if (button.dataset.equip) {
+                    this.equipItem(button.dataset.kind, button.dataset.equip);
+                }
+            });
+            this.techniquesContent.addEventListener('click', event => {
+                const button = event.target.closest('[data-learn]');
+                if (button) {
+                    this.learnTechnique(button.dataset.learn);
+                }
+            });
             this.overlayButton.addEventListener('click', () => {
                 this.initAudio();
                 if (this.overlayMode === 'paused') {
                     this.model.pause();
                     this.hideOverlay();
                 } else {
-                    this.model.start();
-                    this.hideOverlay();
+                    this.returnToMap();
+                }
+            });
+            this.overlaySecondary.addEventListener('click', () => {
+                this.initAudio();
+                if (this.overlayMode === 'paused') {
+                    this.returnToMap();
+                } else {
+                    this.startFight();
                 }
             });
             this.pauseButton.addEventListener('click', () => this.pause());
@@ -386,13 +649,140 @@
             });
         }
 
-        showMenu() {
-            this.overlayMode = 'menu';
-            this.overlayTitle.innerHTML = 'НОЧНОЙ<br><span>РИНГ</span>';
-            this.overlayText.innerHTML = 'Сразись с тенью в офлайн-арене.<br>Управляй дистанцией, блоком и энергией.';
-            this.overlayButton.textContent = 'НАЧАТЬ БОЙ';
-            this.overlay.classList.remove('hidden');
+        showMap() {
+            this.model.reset();
+            this.menuScreen.classList.remove('hidden');
+            this.overlay.classList.add('hidden');
             this.pauseButton.style.visibility = 'hidden';
+            this.touchControls.classList.add('hidden');
+            this.comboStatus.classList.add('hidden');
+            this.showMenuView('map');
+        }
+
+        showMenuView(view) {
+            Object.keys(this.menuViews).forEach(name => {
+                this.menuViews[name].classList.toggle('hidden', name !== view);
+            });
+            document.querySelectorAll('[data-menu]').forEach(button => {
+                button.classList.toggle('active', button.dataset.menu === view);
+            });
+            this.renderMenu();
+        }
+
+        renderMenu() {
+            this.coinsLabel.textContent = String(this.progress.coins);
+            this.renderMap();
+            this.renderShop();
+            this.renderTechniques();
+        }
+
+        renderMap() {
+            this.mapNodes.innerHTML = OPPONENTS.map((opponent, index) => {
+                const unlocked = this.progress.unlocked.includes(opponent.id);
+                const defeated = this.progress.defeated.includes(opponent.id);
+                const selected = this.selectedOpponent === opponent.id ? ' selected' : '';
+                const symbol = !unlocked ? '×' : defeated ? '✓' : String(index + 1);
+                return `<button type="button" class="map-node${selected}" data-opponent="${opponent.id}" style="left:${opponent.mapX}%;top:${opponent.mapY}%;--node-color:${opponent.color}" ${unlocked ? '' : 'disabled'}><span class="node-orb">${symbol}</span><span class="node-name">${opponent.name}</span></button>`;
+            }).join('');
+            const opponent = findItem(OPPONENTS, this.selectedOpponent) || OPPONENTS[0];
+            const unlocked = this.progress.unlocked.includes(opponent.id);
+            this.opponentName.textContent = opponent.name;
+            this.opponentTitle.textContent = opponent.title;
+            this.opponentDescription.textContent = opponent.description;
+            this.opponentStats.innerHTML = `<span>ЗДОРОВЬЕ<b>${opponent.health}</b></span><span>УРОН<b>×${opponent.damage.toFixed(2)}</b></span><span>НАГРАДА<b>${opponent.reward} ◆</b></span><span>СТАТУС<b>${this.progress.defeated.includes(opponent.id) ? 'ПОБЕЖДЁН' : unlocked ? 'ДОСТУПЕН' : 'ЗАКРЫТ'}</b></span>`;
+            this.fightButton.disabled = !unlocked;
+            this.fightButton.textContent = unlocked ? 'СРАЖАТЬСЯ' : 'АРЕНА ЗАКРЫТА';
+        }
+
+        renderShop() {
+            const weapons = WEAPONS.map(item => this.renderEquipmentCard(item, 'weapon')).join('');
+            const armors = ARMORS.map(item => this.renderEquipmentCard(item, 'armor')).join('');
+            this.shopContent.innerHTML = `<section class="shop-section"><h4>ОРУЖИЕ</h4><div class="card-grid">${weapons}</div></section><section class="shop-section"><h4>БРОНЯ</h4><div class="card-grid">${armors}</div></section>`;
+        }
+
+        renderEquipmentCard(item, kind) {
+            const collection = kind === 'weapon' ? 'weapons' : 'armors';
+            const owned = this.progress[collection].includes(item.id);
+            const equipped = this.progress[kind] === item.id;
+            const stat = kind === 'weapon' ? `УРОН ×${item.damage.toFixed(2)}` : `+${item.health} ЗДОРОВЬЯ · −${Math.round(item.reduction * 100)}% УРОНА`;
+            let action;
+            if (owned) {
+                action = `<button type="button" data-equip="${item.id}" data-kind="${kind}" ${equipped ? 'disabled' : ''}>${equipped ? 'Экипировано' : 'Экипировать'}</button>`;
+            } else {
+                action = `<button type="button" data-buy="${item.id}" data-kind="${kind}" ${this.progress.coins < item.price ? 'disabled' : ''}>Купить · ${item.price} ◆</button>`;
+            }
+            return `<article class="item-card${equipped ? ' equipped' : ''}"><div class="item-top"><span class="item-icon">${kind === 'weapon' ? 'WEAPON' : 'ARMOR'}</span><span class="item-price">${item.price ? `${item.price} ◆` : 'БАЗОВОЕ'}</span></div><h4>${item.name}</h4><p>${item.description}</p><span class="item-stat">${stat}</span>${action}</article>`;
+        }
+
+        renderTechniques() {
+            this.techniquesContent.innerHTML = `<div class="card-grid">${TECHNIQUES.map(technique => {
+                const learned = this.progress.techniques.includes(technique.id);
+                const sequence = technique.sequence.map(action => `<span class="sequence-step">${this.strikeLabel(action)}</span>`).join('<span class="sequence-arrow">→</span>');
+                return `<article class="technique-card${learned ? ' learned' : ''}"><span class="item-icon">БОЕВОЙ ПРИЁМ</span><h4>${technique.name}</h4><div class="sequence">${sequence}</div><p>${technique.description}</p><span class="item-stat">УРОН ${technique.damage} · ЭНЕРГИЯ ${technique.energy}</span><button type="button" data-learn="${technique.id}" ${learned || this.progress.coins < technique.price ? 'disabled' : ''}>${learned ? 'Изучен' : `Изучить · ${technique.price} ◆`}</button></article>`;
+            }).join('')}</div>`;
+        }
+
+        strikeLabel(action) {
+            return { punch: 'УДАР', kick: 'ПИНОК', special: 'ТЕНЬ' }[action] || action;
+        }
+
+        buyItem(kind, id) {
+            const collection = kind === 'weapon' ? 'weapons' : 'armors';
+            const items = kind === 'weapon' ? WEAPONS : ARMORS;
+            const item = findItem(items, id);
+            if (!item || this.progress[collection].includes(id) || this.progress.coins < item.price) {
+                return;
+            }
+            this.progress.coins -= item.price;
+            this.progress[collection].push(id);
+            this.progress[kind] = id;
+            this.saveProgress();
+            this.renderMenu();
+        }
+
+        equipItem(kind, id) {
+            const collection = kind === 'weapon' ? 'weapons' : 'armors';
+            if (!this.progress[collection].includes(id)) {
+                return;
+            }
+            this.progress[kind] = id;
+            this.saveProgress();
+            this.renderMenu();
+        }
+
+        learnTechnique(id) {
+            const technique = findItem(TECHNIQUES, id);
+            if (!technique || this.progress.techniques.includes(id) || this.progress.coins < technique.price) {
+                return;
+            }
+            this.progress.coins -= technique.price;
+            this.progress.techniques.push(id);
+            this.saveProgress();
+            this.renderMenu();
+        }
+
+        startFight() {
+            const opponent = findItem(OPPONENTS, this.selectedOpponent);
+            if (!opponent || !this.progress.unlocked.includes(opponent.id)) {
+                return;
+            }
+            this.initAudio();
+            this.model.start({
+                opponent: opponent.id,
+                weapon: this.progress.weapon,
+                armor: this.progress.armor,
+                techniques: this.progress.techniques
+            });
+            this.menuScreen.classList.add('hidden');
+            this.overlay.classList.add('hidden');
+            this.overlaySecondary.classList.add('hidden');
+            this.pauseButton.style.visibility = 'visible';
+            this.touchControls.classList.remove('hidden');
+            this.comboStatus.classList.add('hidden');
+        }
+
+        returnToMap() {
+            this.showMap();
         }
 
         showPause() {
@@ -400,29 +790,55 @@
             this.overlayTitle.textContent = 'ПАУЗА';
             this.overlayText.textContent = 'Бой остановлен. Возвращайся, когда будешь готов.';
             this.overlayButton.textContent = 'ПРОДОЛЖИТЬ';
+            this.overlaySecondary.textContent = 'ВЫЙТИ НА КАРТУ';
+            this.overlaySecondary.classList.remove('hidden');
             this.overlay.classList.remove('hidden');
             this.pauseButton.style.visibility = 'hidden';
         }
 
         showResult() {
-            this.overlayMode = 'gameover';
+            this.overlayMode = 'result';
+            const opponent = this.model.currentOpponent;
+            let reward = 0;
+            let message = '';
             if (this.model.winner === 'player') {
                 this.overlayTitle.textContent = 'ПОБЕДА';
-                this.overlayText.textContent = 'Тень отступила. Арена снова твоя.';
+                if (opponent) {
+                    const firstWin = !this.progress.defeated.includes(opponent.id);
+                    reward = firstWin ? opponent.reward : Math.round(opponent.reward * 0.35);
+                    this.progress.coins += reward;
+                    message = `Награда: +${reward} монет.`;
+                    if (firstWin) {
+                        this.progress.defeated.push(opponent.id);
+                        const index = OPPONENTS.findIndex(item => item.id === opponent.id);
+                        const next = OPPONENTS[index + 1];
+                        if (next && !this.progress.unlocked.includes(next.id)) {
+                            this.progress.unlocked.push(next.id);
+                            message += ` Открыта арена: ${next.name}.`;
+                        }
+                    }
+                    this.saveProgress();
+                }
             } else if (this.model.winner === 'enemy') {
                 this.overlayTitle.textContent = 'ПОРАЖЕНИЕ';
-                this.overlayText.textContent = 'Тень сильнее в этот раз. Попробуй другой стиль.';
+                message = 'Улучши снаряжение или выучи новую комбинацию.';
             } else {
                 this.overlayTitle.textContent = 'НИЧЬЯ';
-                this.overlayText.textContent = 'Оба бойца держатся. Реванш?';
+                message = 'Оба бойца держатся. Попробуй реванш.';
             }
-            this.overlayButton.textContent = 'ЕЩЁ РАЗ';
+            this.overlayText.textContent = message;
+            this.overlayButton.textContent = 'НА КАРТУ';
+            this.overlaySecondary.textContent = 'РЕВАНШ';
+            this.overlaySecondary.classList.remove('hidden');
             this.overlay.classList.remove('hidden');
             this.pauseButton.style.visibility = 'hidden';
+            this.touchControls.classList.add('hidden');
+            this.renderMenu();
         }
 
         hideOverlay() {
             this.overlay.classList.add('hidden');
+            this.overlaySecondary.classList.add('hidden');
             this.pauseButton.style.visibility = 'visible';
         }
 
@@ -451,13 +867,13 @@
                 return;
             }
             event.heard = true;
-            if (!this.audioContext || !['hit', 'block', 'swing', 'end'].includes(event.type)) {
+            if (!this.audioContext || !['hit', 'block', 'swing', 'technique', 'end'].includes(event.type)) {
                 return;
             }
             const now = this.audioContext.currentTime;
             const oscillator = this.audioContext.createOscillator();
             const gain = this.audioContext.createGain();
-            const frequencies = { hit: 130, block: 240, swing: 320, end: 440 };
+            const frequencies = { hit: 130, block: 240, swing: 320, technique: 520, end: 440 };
             oscillator.type = event.type === 'block' ? 'square' : 'sawtooth';
             oscillator.frequency.setValueAtTime(frequencies[event.type], now);
             oscillator.frequency.exponentialRampToValueAtTime(Math.max(55, frequencies[event.type] * 0.45), now + 0.12);
@@ -490,9 +906,31 @@
             if (previousState === 'playing' && this.model.state === 'gameover') {
                 this.showResult();
             }
-            this.model.events.forEach(event => this.playSound(event));
+            this.model.events.forEach(event => {
+                if (!event.heard && event.type === 'hit') {
+                    this.shake = Math.max(this.shake, 5);
+                }
+                if (!event.heard && event.type === 'technique') {
+                    this.shake = Math.max(this.shake, 11);
+                }
+                this.playSound(event);
+            });
+            this.shake *= 0.86;
+            if (this.shake < 0.1) {
+                this.shake = 0;
+            }
+            this.updateComboStatus();
             this.render();
             requestAnimationFrame(this.frame);
+        }
+
+        updateComboStatus() {
+            if (this.model.state === 'playing' && this.model.comboSequence.length > 0) {
+                this.comboStatus.textContent = `КОМБО: ${this.model.comboSequence.map(entry => this.strikeLabel(entry.action)).join(' → ')}`;
+                this.comboStatus.classList.remove('hidden');
+            } else {
+                this.comboStatus.classList.add('hidden');
+            }
         }
 
         render() {
@@ -501,7 +939,9 @@
             ctx.fillStyle = '#090b16';
             ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
             ctx.save();
-            ctx.translate(this.offsetX, this.offsetY);
+            const shakeX = this.shake ? Math.sin(this.model.elapsed * 93) * this.shake : 0;
+            const shakeY = this.shake ? Math.cos(this.model.elapsed * 71) * this.shake * 0.5 : 0;
+            ctx.translate(this.offsetX + shakeX, this.offsetY + shakeY);
             ctx.scale(this.scale, this.scale);
             this.drawBackground(ctx);
             this.drawFighter(ctx, this.model.player, true);
@@ -518,18 +958,22 @@
             sky.addColorStop(1, '#312e81');
             ctx.fillStyle = sky;
             ctx.fillRect(0, 0, WIDTH, HEIGHT);
-            for (let i = 0; i < 30; i += 1) {
+            for (let i = 0; i < 34; i += 1) {
                 const x = (i * 83 + 37) % WIDTH;
                 const y = (i * 47 + 19) % 245;
-                ctx.globalAlpha = 0.25 + (i % 4) * 0.12;
+                ctx.globalAlpha = 0.2 + (Math.sin(this.model.elapsed * 2 + i) + 1) * 0.18;
                 ctx.fillStyle = '#e0e7ff';
                 ctx.fillRect(x, y, 2, 2);
             }
             ctx.globalAlpha = 1;
+            ctx.save();
+            ctx.shadowColor = '#c7d2fe';
+            ctx.shadowBlur = 35;
             ctx.fillStyle = '#c7d2fe';
             ctx.beginPath();
             ctx.arc(770, 112, 54, 0, Math.PI * 2);
             ctx.fill();
+            ctx.restore();
             ctx.fillStyle = '#1e1b4b';
             ctx.beginPath();
             ctx.arc(792, 94, 54, 0, Math.PI * 2);
@@ -545,6 +989,13 @@
                     ctx.fillRect(x + 42, GROUND - height + 14 + row * 28, 5, 7);
                 }
             });
+            ctx.globalAlpha = 0.12;
+            ctx.fillStyle = '#a78bfa';
+            for (let i = 0; i < 3; i += 1) {
+                const y = 260 + i * 48 + Math.sin(this.model.elapsed + i) * 8;
+                ctx.fillRect(0, y, WIDTH, 12);
+            }
+            ctx.globalAlpha = 1;
             ctx.fillStyle = '#0d1120';
             ctx.fillRect(0, GROUND, WIDTH, HEIGHT - GROUND);
             ctx.strokeStyle = 'rgba(167, 139, 250, .22)';
@@ -563,22 +1014,38 @@
         }
 
         drawFighter(ctx, fighter, player) {
-            const color = player ? '#67e8f9' : '#a78bfa';
+            const color = fighter.color || (player ? '#67e8f9' : '#a78bfa');
             const dark = player ? '#155e75' : '#4c1d95';
+            const attack = fighter.currentAttack;
+            const attackProgress = attack ? clamp(fighter.actionTime / (attack.startup + attack.active), 0, 1) : 0;
+            const strike = attack ? Math.sin(attackProgress * Math.PI) : 0;
+            const bob = fighter.grounded && !fighter.action ? Math.sin(this.model.elapsed * 3 + fighter.x) * 2 : 0;
             const walk = fighter.grounded && !fighter.action ? Math.sin(this.model.elapsed * 8 + fighter.x) * 5 : 0;
             ctx.save();
             ctx.globalAlpha = 0.28;
             ctx.fillStyle = '#000000';
             ctx.beginPath();
-            ctx.ellipse(fighter.x, GROUND + 5, 42, 10, 0, 0, Math.PI * 2);
+            ctx.ellipse(fighter.x, GROUND + 5, 42 + strike * 8, 10, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.globalAlpha = fighter.flash > 0 ? 0.55 : 1;
-            ctx.translate(fighter.x, fighter.y);
+            ctx.translate(fighter.x, fighter.y + bob);
             ctx.scale(fighter.facing, 1);
+            if (fighter.technique) {
+                ctx.globalAlpha = 0.25 + strike * 0.25;
+                ctx.strokeStyle = fighter.technique.color;
+                ctx.lineWidth = 4;
+                ctx.shadowColor = fighter.technique.color;
+                ctx.shadowBlur = 22;
+                ctx.beginPath();
+                ctx.arc(0, -65, 52 + strike * 24, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+                ctx.globalAlpha = fighter.flash > 0 ? 0.55 : 1;
+            }
             ctx.fillStyle = dark;
             ctx.beginPath();
             ctx.moveTo(-17, -94);
-            ctx.lineTo(-52, -38);
+            ctx.quadraticCurveTo(-48 - walk, -72, -52 + Math.sin(this.model.elapsed * 5) * 5, -38);
             ctx.lineTo(-10, -49);
             ctx.closePath();
             ctx.fill();
@@ -587,9 +1054,9 @@
             ctx.lineCap = 'round';
             ctx.beginPath();
             ctx.moveTo(-10, -43);
-            ctx.lineTo(-18 + walk, -5);
+            ctx.lineTo(-18 + walk - strike * 8, -5);
             ctx.moveTo(10, -43);
-            ctx.lineTo(18 - walk, -5);
+            ctx.lineTo(18 - walk + strike * 12, -5);
             ctx.stroke();
             ctx.fillStyle = '#20263e';
             ctx.beginPath();
@@ -599,6 +1066,13 @@
             ctx.lineTo(-25, -43);
             ctx.closePath();
             ctx.fill();
+            if (fighter.armor.id !== 'cloth') {
+                ctx.fillStyle = fighter.armor.color;
+                ctx.globalAlpha = 0.75;
+                ctx.fillRect(-29, -91, 13, 17);
+                ctx.fillRect(17, -91, 13, 17);
+                ctx.globalAlpha = fighter.flash > 0 ? 0.55 : 1;
+            }
             ctx.fillStyle = color;
             ctx.fillRect(-19, -79, 38, 6);
             ctx.fillRect(-4, -91, 8, 48);
@@ -608,49 +1082,84 @@
             ctx.fill();
             ctx.strokeStyle = color;
             ctx.lineWidth = 4;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 10;
             ctx.beginPath();
             ctx.arc(0, -113, 21, Math.PI * 1.05, Math.PI * 1.95);
             ctx.stroke();
+            ctx.shadowBlur = 0;
             ctx.fillStyle = color;
             ctx.fillRect(7, -118, 12, 4);
-            let extension = 0;
-            if (fighter.action) {
-                const attack = ATTACKS[fighter.action];
-                const progress = clamp(fighter.actionTime / (attack.startup + attack.active), 0, 1);
-                extension = Math.sin(progress * Math.PI) * 38;
-            }
             ctx.strokeStyle = color;
             ctx.lineWidth = 10;
             ctx.beginPath();
             ctx.moveTo(15, -82);
-            ctx.lineTo(31 + extension, fighter.action === 'kick' ? -48 : -68);
+            ctx.lineTo(31 + strike * 38, fighter.action === 'kick' ? -48 : -68 - strike * 8);
             ctx.stroke();
             if (fighter.action === 'kick') {
                 ctx.strokeStyle = '#252a45';
                 ctx.lineWidth = 13;
                 ctx.beginPath();
                 ctx.moveTo(8, -43);
-                ctx.lineTo(28 + extension, -20);
+                ctx.lineTo(28 + strike * 38, -20);
                 ctx.stroke();
             }
+            this.drawWeapon(ctx, fighter, color, strike);
             if (fighter.blocking) {
                 ctx.strokeStyle = color;
                 ctx.lineWidth = 5;
                 ctx.globalAlpha = 0.8;
+                ctx.shadowColor = color;
+                ctx.shadowBlur = 18;
                 ctx.beginPath();
                 ctx.arc(19, -66, 43, -Math.PI / 2, Math.PI / 2);
                 ctx.stroke();
+                ctx.shadowBlur = 0;
             }
-            if (fighter.action) {
-                const attack = ATTACKS[fighter.action];
-                if (fighter.actionTime >= attack.startup && fighter.actionTime <= attack.startup + attack.active) {
-                    ctx.globalAlpha = 0.35;
-                    ctx.strokeStyle = color;
-                    ctx.lineWidth = 8;
+            if (attack && fighter.actionTime >= attack.startup && fighter.actionTime <= attack.startup + attack.active) {
+                for (let i = 0; i < 3; i += 1) {
+                    ctx.globalAlpha = 0.18 + i * 0.1;
+                    ctx.strokeStyle = attack.color || color;
+                    ctx.lineWidth = 5 + i * 2;
                     ctx.beginPath();
-                    ctx.arc(12, -66, 72, -1.1, 1.1);
+                    ctx.arc(12 - i * 8, -66, 65 + i * 10 + strike * 18, -1.1, 1.1);
                     ctx.stroke();
                 }
+            }
+            ctx.restore();
+        }
+
+        drawWeapon(ctx, fighter, color, strike) {
+            const weapon = fighter.weapon || WEAPONS[0];
+            ctx.save();
+            ctx.translate(31 + strike * 38, -70 - strike * 8);
+            ctx.rotate(-0.35 + strike * 0.8);
+            ctx.shadowColor = color;
+            ctx.shadowBlur = weapon.id === 'street' ? 4 : 16;
+            if (weapon.id === 'street') {
+                ctx.strokeStyle = '#a16207';
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.moveTo(-18, 22);
+                ctx.lineTo(18, -28);
+                ctx.stroke();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-18, 22);
+                ctx.lineTo(18, -28);
+                ctx.stroke();
+            } else {
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.moveTo(-4, 12);
+                ctx.lineTo(5, -38);
+                ctx.lineTo(12, -48);
+                ctx.lineTo(10, 10);
+                ctx.closePath();
+                ctx.fill();
+                ctx.fillStyle = '#e2e8f0';
+                ctx.fillRect(-10, 8, 25, 5);
             }
             ctx.restore();
         }
@@ -667,15 +1176,31 @@
                 ctx.beginPath();
                 ctx.arc(event.x, event.y, 10 + (1 - alpha) * 34, 0, Math.PI * 2);
                 ctx.stroke();
+                for (let i = 0; i < 6; i += 1) {
+                    const angle = i * Math.PI / 3 + event.x * 0.01;
+                    const inner = 12 + (1 - alpha) * 18;
+                    const outer = inner + 14 * alpha;
+                    ctx.beginPath();
+                    ctx.moveTo(event.x + Math.cos(angle) * inner, event.y + Math.sin(angle) * inner);
+                    ctx.lineTo(event.x + Math.cos(angle) * outer, event.y + Math.sin(angle) * outer);
+                    ctx.stroke();
+                }
+                if (event.name || event.damage) {
+                    ctx.textAlign = 'center';
+                    ctx.font = 'bold 15px Arial';
+                    ctx.fillStyle = event.color;
+                    ctx.fillText(event.name || `-${event.damage}`, event.x, event.y - 28 - (1 - alpha) * 20);
+                    ctx.textAlign = 'left';
+                }
             });
             ctx.globalAlpha = 1;
         }
 
-        drawBar(ctx, x, y, width, height, value, color) {
+        drawBar(ctx, x, y, width, height, value, color, maxValue = 100) {
             ctx.fillStyle = 'rgba(15, 23, 42, .9)';
             ctx.fillRect(x, y, width, height);
             ctx.fillStyle = color;
-            ctx.fillRect(x + 2, y + 2, (width - 4) * clamp(value / 100, 0, 1), height - 4);
+            ctx.fillRect(x + 2, y + 2, (width - 4) * clamp(value / maxValue, 0, 1), height - 4);
             ctx.strokeStyle = 'rgba(226, 232, 240, .35)';
             ctx.lineWidth = 1;
             ctx.strokeRect(x, y, width, height);
@@ -688,10 +1213,10 @@
             ctx.fillText('ТЫ', 45, 23);
             ctx.fillStyle = '#a78bfa';
             ctx.textAlign = 'right';
-            ctx.fillText('ТЕНЬ', WIDTH - 45, 23);
+            ctx.fillText(this.model.enemy.label.toUpperCase(), WIDTH - 45, 23);
             ctx.textAlign = 'left';
-            this.drawBar(ctx, 45, 32, 340, 18, this.model.player.health, '#67e8f9');
-            this.drawBar(ctx, WIDTH - 385, 32, 340, 18, this.model.enemy.health, '#a78bfa');
+            this.drawBar(ctx, 45, 32, 340, 18, this.model.player.health, '#67e8f9', this.model.player.maxHealth);
+            this.drawBar(ctx, WIDTH - 385, 32, 340, 18, this.model.enemy.health, '#a78bfa', this.model.enemy.maxHealth);
             this.drawBar(ctx, 45, 56, 340, 6, this.model.player.energy, '#22d3ee');
             this.drawBar(ctx, WIDTH - 385, 56, 340, 6, this.model.enemy.energy, '#8b5cf6');
             ctx.textAlign = 'center';
@@ -706,7 +1231,7 @@
     }
 
     if (typeof module !== 'undefined' && module.exports) {
-        module.exports = { FightModel, Fighter, ATTACKS, WIDTH, HEIGHT, GROUND };
+        module.exports = { FightModel, Fighter, ATTACKS, WEAPONS, ARMORS, TECHNIQUES, OPPONENTS, defaultProgress, WIDTH, HEIGHT, GROUND };
     }
 
     if (typeof window !== 'undefined') {
