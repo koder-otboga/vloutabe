@@ -10,25 +10,25 @@
         special: { startup: 0.24, active: 0.16, recovery: 0.34, damage: 22, range: 126, energy: 30, knockback: 46, heavy: true }
     };
     const WEAPONS = [
-        { id: 'street', name: 'Уличный посох', price: 0, damage: 1, color: '#67e8f9', description: 'Базовое оружие с равномерным уроном.' },
-        { id: 'neon', name: 'Неоновый клинок', price: 100, damage: 1.2, color: '#22d3ee', description: 'Лёгкий клинок с усиленным уроном на 20%.' },
-        { id: 'eclipse', name: 'Затменный меч', price: 220, damage: 1.45, color: '#c084fc', description: 'Редкое оружие с уроном на 45% больше.' }
+        { id: 'street', name: 'Боккен ученика', price: 0, damage: 1, color: '#d6b36a', description: 'Деревянный меч для первого шага по пути воина.' },
+        { id: 'neon', name: 'Катана «Алый рассвет»', price: 100, damage: 1.2, color: '#c65b47', description: 'Закалённая катана с уроном на 20% больше.' },
+        { id: 'eclipse', name: 'Одати «Лунный клинок»', price: 220, damage: 1.45, color: '#a9b7c9', description: 'Редкое одати с уроном на 45% больше.' }
     ];
     const ARMORS = [
-        { id: 'cloth', name: 'Городская куртка', price: 0, health: 0, reduction: 0, color: '#94a3b8', description: 'Лёгкая защита без штрафов к скорости.' },
-        { id: 'iron', name: 'Стальная броня', price: 120, health: 20, reduction: 0.1, color: '#fbbf24', description: '+20 здоровья и снижение входящего урона на 10%.' },
-        { id: 'lunar', name: 'Лунный доспех', price: 240, health: 40, reduction: 0.2, color: '#c4b5fd', description: '+40 здоровья и снижение входящего урона на 20%.' }
+        { id: 'cloth', name: 'Простой хакама', price: 0, health: 0, reduction: 0, color: '#a99f8d', description: 'Лёгкая одежда воина без штрафов к скорости.' },
+        { id: 'iron', name: 'Дзямбура ёрой', price: 120, health: 20, reduction: 0.1, color: '#c59b52', description: '+20 здоровья и снижение входящего урона на 10%.' },
+        { id: 'lunar', name: 'О-ёрой «Луна»', price: 240, health: 40, reduction: 0.2, color: '#b7c5d4', description: '+40 здоровья и снижение входящего урона на 20%.' }
     ];
     const TECHNIQUES = [
-        { id: 'double_punch', name: 'Двойной импульс', sequence: ['punch', 'punch'], price: 70, damage: 15, energy: 10, startup: 0.12, active: 0.12, recovery: 0.22, range: 92, knockback: 24, color: '#67e8f9', heavy: true, description: 'Два быстрых удара в одной цепочке.' },
-        { id: 'moon_kick', name: 'Лунный разворот', sequence: ['kick', 'punch'], price: 140, damage: 21, energy: 18, startup: 0.18, active: 0.14, recovery: 0.26, range: 112, knockback: 34, color: '#22d3ee', heavy: true, description: 'Разворот ногой с финальным ударом рукой.' },
-        { id: 'shadow_break', name: 'Теневой разрыв', sequence: ['punch', 'kick', 'special'], price: 220, damage: 34, energy: 28, startup: 0.26, active: 0.18, recovery: 0.34, range: 140, knockback: 52, color: '#c084fc', heavy: true, description: 'Длинная цепочка с мощным финальным ударом.' }
+        { id: 'double_punch', name: 'Двойной камень', sequence: ['punch', 'punch'], price: 70, damage: 15, energy: 10, startup: 0.12, active: 0.12, recovery: 0.22, range: 92, knockback: 24, color: '#e7d6a7', heavy: true, description: 'Два быстрых удара в одной цепочке.' },
+        { id: 'moon_kick', name: 'Лунный полёт', sequence: ['kick', 'punch'], price: 140, damage: 21, energy: 18, startup: 0.18, active: 0.14, recovery: 0.26, range: 112, knockback: 34, color: '#c65b47', heavy: true, description: 'Разворот ногой с финальным ударом рукой.' },
+        { id: 'shadow_break', name: 'Разрыв тени', sequence: ['punch', 'kick', 'special'], price: 220, damage: 34, energy: 28, startup: 0.26, active: 0.18, recovery: 0.34, range: 140, knockback: 52, color: '#a9b7c9', heavy: true, description: 'Длинная цепочка с мощным финальным ударом.' }
     ];
     const OPPONENTS = [
-        { id: 'rookie', name: 'Новичок', title: 'Уличный боец', health: 80, damage: 0.8, reward: 70, ai: 0.75, mapX: 12, mapY: 68, color: '#67e8f9', description: 'Быстрый противник с непостоянной защитой. Хорошая первая арена.' },
-        { id: 'ronin', name: 'Ронин', title: 'Хранитель моста', health: 100, damage: 1, reward: 100, ai: 1, mapX: 36, mapY: 35, color: '#a78bfa', requires: 'rookie', description: 'Сбалансированный боец, который умеет вовремя блокировать.' },
-        { id: 'nightblade', name: 'Ночной клинок', title: 'Тень неона', health: 120, damage: 1.15, reward: 150, ai: 1.15, mapX: 62, mapY: 66, color: '#f0abfc', requires: 'ronin', description: 'Агрессивный противник с сильными ударами и быстрой реакцией.' },
-        { id: 'sovereign', name: 'Повелитель тени', title: 'Финальная арена', health: 145, damage: 1.3, reward: 240, ai: 1.3, mapX: 86, mapY: 28, color: '#fb7185', requires: 'nightblade', description: 'Финальный босс с максимальным здоровьем и агрессией.' }
+        { id: 'rookie', name: 'Ученик', title: 'Двор провинции', health: 80, damage: 0.8, reward: 70, ai: 0.75, mapX: 12, mapY: 68, color: '#d8c49a', description: 'Быстрый ученик с непостоянной защитой. Первый шаг по пути воина.' },
+        { id: 'ronin', name: 'Ронин', title: 'Хранитель моста', health: 100, damage: 1, reward: 100, ai: 1, mapX: 36, mapY: 35, color: '#c65b47', requires: 'rookie', description: 'Сбалансированный ронин, который умеет вовремя блокировать.' },
+        { id: 'nightblade', name: 'Ниндзя', title: 'Тень бамбука', health: 120, damage: 1.15, reward: 150, ai: 1.15, mapX: 62, mapY: 66, color: '#7f9bb3', requires: 'ronin', description: 'Агрессивный ниндзя с сильными ударами и быстрой реакцией.' },
+        { id: 'sovereign', name: 'Сёгун', title: 'Трон финальной арены', health: 145, damage: 1.3, reward: 240, ai: 1.3, mapX: 86, mapY: 28, color: '#e0b45c', requires: 'nightblade', description: 'Финальный сёгун с максимальным здоровьем и агрессией.' }
     ];
 
     const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -73,6 +73,7 @@
             this.blocking = false;
             this.grounded = true;
             this.flash = 0;
+            this.moveDirection = 0;
         }
     }
 
@@ -83,7 +84,7 @@
 
         reset() {
             this.player = new Fighter(280, 1, 'ТЫ');
-            this.enemy = new Fighter(680, -1, 'ТЕНЬ');
+            this.enemy = new Fighter(680, -1, 'САМУРАЙ');
             this.input = { left: false, right: false, block: false };
             this.aiInput = { left: false, right: false, block: false };
             this.state = 'menu';
@@ -97,6 +98,7 @@
             this.comboSequence = [];
             this.comboTimer = 0;
             this.queuedStrike = null;
+            this.hitStop = 0;
         }
 
         start(options = {}) {
@@ -111,8 +113,8 @@
             this.player.damageReduction = armor.reduction;
             this.player.maxHealth = 100 + armor.health;
             this.player.health = this.player.maxHealth;
-            this.enemy.label = opponent ? opponent.name : 'ТЕНЬ';
-            this.enemy.color = opponent ? opponent.color : '#a78bfa';
+            this.enemy.label = opponent ? opponent.name : 'САМУРАЙ';
+            this.enemy.color = opponent ? opponent.color : '#c65b47';
             this.enemy.maxHealth = opponent ? opponent.health : 100;
             this.enemy.health = this.enemy.maxHealth;
             this.enemy.damageMultiplier = opponent ? opponent.damage : 1;
@@ -237,6 +239,10 @@
                 return;
             }
             dt = clamp(dt, 0, 0.04);
+            if (this.hitStop > 0) {
+                this.hitStop = Math.max(0, this.hitStop - dt);
+                return;
+            }
             this.elapsed += dt;
             this.timeLeft = Math.max(0, this.timeLeft - dt);
             if (this.comboTimer > 0) {
@@ -274,18 +280,23 @@
         updateFighter(fighter, opponent, dt, input) {
             if (fighter.action) {
                 fighter.blocking = false;
+                fighter.moveDirection = 0;
                 this.advanceAttack(fighter, opponent, dt);
                 return;
             }
             if (fighter.hitstun > 0) {
                 fighter.blocking = false;
+                fighter.moveDirection = 0;
                 return;
             }
             fighter.facing = opponent.x >= fighter.x ? 1 : -1;
             fighter.blocking = input.block === true && fighter.energy > 0;
             if (!fighter.blocking) {
                 const direction = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+                fighter.moveDirection = direction;
                 fighter.x = clamp(fighter.x + direction * fighter.speed * dt, 42, WIDTH - 42);
+            } else {
+                fighter.moveDirection = 0;
             }
         }
 
@@ -356,6 +367,7 @@
                 }
                 this.emit('hit', hitX, hitY, attacker.color || '#f0abfc', 0.4, { damage: Math.round(damage) });
             }
+            this.hitStop = Math.max(this.hitStop, attack.heavy ? 0.075 : 0.035);
             attacker.energy = Math.min(100, attacker.energy + 4);
         }
 
@@ -367,6 +379,7 @@
                     fighter.y = GROUND;
                     fighter.vy = 0;
                     fighter.grounded = true;
+                    this.emit('land', fighter.x, GROUND, '#b7a98c', 0.35);
                 }
             }
             fighter.x = clamp(fighter.x, 42, WIDTH - 42);
@@ -484,6 +497,7 @@
             this.lastTime = 0;
             this.audioContext = null;
             this.shake = 0;
+            this.visualTime = 0;
             this.bindEvents();
             this.resize();
             this.showMap();
@@ -723,7 +737,7 @@
         }
 
         strikeLabel(action) {
-            return { punch: 'УДАР', kick: 'ПИНОК', special: 'ТЕНЬ' }[action] || action;
+            return { punch: 'УДАР', kick: 'ПИНОК', special: 'КИ' }[action] || action;
         }
 
         buyItem(kind, id) {
@@ -901,6 +915,7 @@
         frame(time) {
             const dt = this.lastTime ? (time - this.lastTime) / 1000 : 0;
             this.lastTime = time;
+            this.visualTime += dt;
             const previousState = this.model.state;
             this.model.update(dt);
             if (previousState === 'playing' && this.model.state === 'gameover') {
@@ -936,8 +951,12 @@
         render() {
             const ctx = this.ctx;
             ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.fillStyle = '#090b16';
+            ctx.fillStyle = '#171419';
             ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+            if (typeof window !== 'undefined' && window.NightRingArt) {
+                window.NightRingArt.render(this, ctx);
+                return;
+            }
             ctx.save();
             const shakeX = this.shake ? Math.sin(this.model.elapsed * 93) * this.shake : 0;
             const shakeY = this.shake ? Math.cos(this.model.elapsed * 71) * this.shake * 0.5 : 0;
