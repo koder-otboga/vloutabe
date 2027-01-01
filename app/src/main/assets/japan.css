@@ -1,0 +1,300 @@
+:root {
+    color-scheme: dark;
+    background: #171419;
+    color: #e8dcc2;
+    font-family: Arial, Helvetica, sans-serif;
+}
+
+html,
+body,
+#game-shell {
+    background: #171419;
+}
+
+body {
+    color: #e8dcc2;
+}
+
+.menu-screen {
+    background:
+        repeating-linear-gradient(0deg, rgba(232, 220, 194, .018) 0, rgba(232, 220, 194, .018) 1px, transparent 1px, transparent 4px),
+        linear-gradient(110deg, rgba(23, 20, 25, .97), rgba(28, 41, 66, .9) 55%, rgba(23, 20, 25, .96));
+    backdrop-filter: blur(4px);
+}
+
+.menu-screen::after {
+    position: absolute;
+    top: 0;
+    right: 4%;
+    width: 110px;
+    height: 110px;
+    border: 1px solid rgba(198, 91, 71, .18);
+    border-radius: 50%;
+    content: "";
+    pointer-events: none;
+}
+
+.menu-header {
+    border-bottom-color: rgba(214, 179, 106, .38);
+}
+
+.brand h2,
+.view-heading h3,
+.opponent-panel h3,
+.panel h1 {
+    font-family: Georgia, 'Times New Roman', serif;
+    color: #f1e5c9;
+    letter-spacing: .01em;
+}
+
+.kicker {
+    color: #d6b36a;
+    font-family: Georgia, 'Times New Roman', serif;
+    letter-spacing: .14em;
+}
+
+.menu-nav button,
+.secondary-button,
+.small-button {
+    border-color: rgba(214, 179, 106, .35);
+    border-radius: 2px;
+    background: rgba(28, 41, 66, .72);
+    color: #d8cbb0;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.menu-nav button.active,
+.menu-nav button:hover {
+    border-color: #c65b47;
+    background: rgba(143, 61, 53, .48);
+    color: #fff0d2;
+}
+
+.currency {
+    color: #d6b36a;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.currency span {
+    color: #a99f8d;
+}
+
+.menu-view {
+    scrollbar-color: #8f3d35 #171419;
+    scrollbar-width: thin;
+}
+
+.world-map {
+    border-color: rgba(214, 179, 106, .42);
+    border-radius: 3px;
+    background:
+        radial-gradient(circle at 82% 18%, rgba(198, 91, 71, .42) 0, rgba(198, 91, 71, .42) 12%, transparent 12.5%),
+        linear-gradient(155deg, rgba(28, 41, 66, .88), rgba(23, 20, 25, .96) 70%);
+    box-shadow: inset 0 0 60px rgba(214, 179, 106, .06);
+}
+
+.world-map::after {
+    background-image: linear-gradient(rgba(232, 220, 194, .035) 1px, transparent 1px), linear-gradient(90deg, rgba(232, 220, 194, .035) 1px, transparent 1px);
+    background-size: 42px 42px;
+}
+
+.map-route path {
+    stroke: #c65b47;
+    stroke-width: 3;
+    stroke-dasharray: 4 9;
+}
+
+.map-hint {
+    color: #a99f8d;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.node-orb {
+    border-color: var(--node-color, #d6b36a);
+    border-radius: 50%;
+    background: #1c2942;
+    color: var(--node-color, #d6b36a);
+    box-shadow: 0 0 0 5px rgba(23, 20, 25, .8), 0 0 22px rgba(198, 91, 71, .28);
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.map-node:not(:disabled):hover .node-orb,
+.map-node.selected .node-orb {
+    box-shadow: 0 0 0 5px rgba(23, 20, 25, .8), 0 0 30px var(--node-color, #d6b36a);
+}
+
+.map-node.selected .node-orb::after {
+    border-color: #d6b36a;
+}
+
+.node-name {
+    color: #e8dcc2;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.opponent-panel,
+.item-card,
+.technique-card {
+    border-color: rgba(214, 179, 106, .3);
+    border-radius: 3px;
+    background: rgba(28, 41, 66, .72);
+}
+
+.opponent-title,
+.item-stat,
+.technique-card .item-stat {
+    color: #d6b36a;
+}
+
+.opponent-description,
+.view-heading > p,
+.item-card p,
+.technique-card p {
+    color: #b7a98c;
+}
+
+.stats span {
+    border: 1px solid rgba(214, 179, 106, .14);
+    border-radius: 2px;
+    background: rgba(23, 20, 25, .52);
+    color: #a99f8d;
+}
+
+.stats b {
+    color: #e8dcc2;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.primary-button {
+    border-color: #d6b36a;
+    border-radius: 2px;
+    background: #a94338;
+    color: #fff0d2;
+    font-family: Georgia, 'Times New Roman', serif;
+    box-shadow: 0 0 24px rgba(198, 91, 71, .2);
+}
+
+.primary-button:hover:not(:disabled) {
+    background: #c65b47;
+    box-shadow: 0 0 30px rgba(214, 179, 106, .28);
+}
+
+.primary-button:disabled,
+.small-button:disabled {
+    border-color: rgba(167, 159, 141, .25);
+    background: rgba(60, 57, 58, .5);
+    color: #817969;
+}
+
+.secondary-button {
+    border-radius: 2px;
+}
+
+.view-heading h3 {
+    color: #f1e5c9;
+}
+
+.shop-section h4,
+.item-icon {
+    color: #c65b47;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.item-card:hover,
+.technique-card:hover {
+    border-color: rgba(214, 179, 106, .7);
+}
+
+.item-card.equipped,
+.technique-card.learned {
+    border-color: #d6b36a;
+    background: rgba(143, 61, 53, .18);
+}
+
+.item-card h4,
+.technique-card h4 {
+    color: #f1e5c9;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.item-price {
+    color: #d6b36a;
+}
+
+.item-card button,
+.technique-card button {
+    border-color: rgba(214, 179, 106, .5);
+    border-radius: 2px;
+    background: rgba(28, 41, 66, .8);
+    color: #e8dcc2;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.item-card button:disabled,
+.technique-card button:disabled {
+    border-color: rgba(167, 159, 141, .2);
+    background: rgba(60, 57, 58, .25);
+    color: #817969;
+}
+
+.sequence-step {
+    border-color: rgba(198, 91, 71, .6);
+    border-radius: 2px;
+    color: #e8b4a0;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.sequence-arrow {
+    color: #d6b36a;
+}
+
+.overlay {
+    background: radial-gradient(circle at 50% 35%, rgba(143, 61, 53, .35), transparent 46%), rgba(23, 20, 25, .88);
+}
+
+#overlay-text,
+.keyboard-hint {
+    color: #c9bda6;
+}
+
+#pause-button {
+    border-color: rgba(214, 179, 106, .55);
+    border-radius: 2px;
+    background: rgba(23, 20, 25, .82);
+    color: #e8dcc2;
+}
+
+#combo-status {
+    border-color: rgba(214, 179, 106, .55);
+    border-radius: 2px;
+    background: rgba(23, 20, 25, .84);
+    color: #f1e5c9;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.control-group button {
+    border-color: rgba(214, 179, 106, .55);
+    border-radius: 3px;
+    background: rgba(28, 41, 66, .82);
+    color: #e8dcc2;
+    font-family: Georgia, 'Times New Roman', serif;
+}
+
+.control-group button:active,
+.control-group button.pressed {
+    border-color: #d6b36a;
+    background: rgba(143, 61, 53, .82);
+    color: #fff0d2;
+}
+
+.control-group .special {
+    border-color: #c65b47;
+    color: #f0b29c;
+}
+
+@media (max-height: 430px) {
+    .menu-screen::after {
+        width: 70px;
+        height: 70px;
+    }
+}
