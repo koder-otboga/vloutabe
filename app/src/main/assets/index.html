@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#090b16">
+    <title>Ночной ринг</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="game-shell">
+    <canvas id="game" width="960" height="540" aria-label="Игровое поле Ночного ринга"></canvas>
+    <button id="pause-button" type="button" aria-label="Пауза">II</button>
+    <section id="overlay" class="overlay">
+        <div class="panel">
+            <p class="kicker">ОРИГИНАЛЬНЫЙ МОБИЛЬНЫЙ ФАЙТЕР</p>
+            <h1 id="overlay-title">НОЧНОЙ<br><span>РИНГ</span></h1>
+            <p id="overlay-text">Сразись с тенью в офлайн-арене.<br>Управляй дистанцией, блоком и энергией.</p>
+            <button id="overlay-button" type="button">НАЧАТЬ БОЙ</button>
+            <p class="keyboard-hint">A / D — движение · W — прыжок · J / K — удары · L — блок · I — особая атака</p>
+        </div>
+    </section>
+    <div id="touch-controls" aria-label="Сенсорное управление">
+        <div class="control-group movement">
+            <button type="button" data-control="left" aria-label="Влево">←</button>
+            <button type="button" data-control="right" aria-label="Вправо">→</button>
+        </div>
+        <div class="control-group actions">
+            <button type="button" data-control="jump" aria-label="Прыжок">ВВЕРХ</button>
+            <button type="button" data-control="punch" aria-label="Удар рукой">УДАР</button>
+            <button type="button" data-control="kick" aria-label="Удар ногой">ПИНОК</button>
+            <button type="button" data-control="block" aria-label="Блок">БЛОК</button>
+            <button type="button" data-control="special" class="special" aria-label="Особая атака">ТЕНЬ</button>
+        </div>
+    </div>
+</main>
+<script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+!NightRing-debug.apk
+*.aab
+.idea/
+*.iml
